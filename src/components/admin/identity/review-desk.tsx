@@ -28,6 +28,7 @@ const REASONS: Array<[string, string]> = [
   ["Name differs", "The name on your ID doesn't match the name on your account. Please correct your account name or send a matching ID."],
   ["Face unclear", "We couldn't clearly compare your selfie with your ID. Please take a new selfie facing the camera, in good light."],
   ["ID expired", "The ID you sent has expired. Please send one that is still valid."],
+  ["ID already used", "This ID is already linked to another Traivr account. If you think that's a mistake, please contact support@traivr.com."],
   ["Not an ID", "The document you sent isn't a government-issued photo ID. Please send a national ID, passport or driving licence."],
 ];
 
