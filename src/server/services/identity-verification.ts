@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db/prisma";
 import { getIdentityProvider } from "@/lib/identity";
 import type { VerificationDecision } from "@/lib/identity";
 import { isDisallowedSimulatedIdentity, simulationsAllowed } from "@/lib/simulation";
-import { deletePrivateFile } from "@/lib/storage/s3";
+import { removePrivateFile } from "@/lib/storage/private-files";
 
 export const MAX_VERIFICATION_ATTEMPTS = 3;
 /** Re-verify annually; also triggered on high-risk changes. */
@@ -216,7 +216,7 @@ export async function reviewVerification(params: {
   // must not leave the review decision stuck.
   await Promise.all(
     assets.map((a) =>
-      deletePrivateFile(a.key).catch((err) =>
+      removePrivateFile(a).catch((err) =>
         console.error("[identity-verification] failed to delete stored object:", err)
       )
     )

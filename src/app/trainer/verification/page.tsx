@@ -6,7 +6,8 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
 import { isDisallowedSimulatedIdentity, simulationsAllowed } from "@/lib/simulation";
 import { getIdentityProvider } from "@/lib/identity";
-import { isStorageConfigured } from "@/lib/storage/s3";
+import { isPrivateStorageAvailable } from "@/lib/storage/private-files";
+import { selfieCode } from "@/lib/identity/selfie-code";
 import { credentialExpiryStatus, daysUntil } from "@/lib/utils/credential-expiry";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -35,7 +36,7 @@ export default async function VerificationPage() {
   const record = isDisallowedSimulatedIdentity(stored?.providerRef) ? null : stored;
   const provider = getIdentityProvider();
   const mocked = provider.isMocked();
-  const manualAvailable = isStorageConfigured();
+  const manualAvailable = isPrivateStorageAvailable();
   const automatedUnavailable = mocked && !simulationsAllowed();
 
   return (
@@ -46,15 +47,11 @@ export default async function VerificationPage() {
       />
 
       {automatedUnavailable ? (
-        record?.status === "VERIFIED" || record?.status === "PENDING" ? null : (
+        manualAvailable || record?.status === "VERIFIED" || record?.status === "PENDING" ? null : (
           <div className="rounded-lg border border-warning/50 bg-warning/10 p-4 text-sm">
-            <p className="font-medium">
-              {manualAvailable ? "Automatic verification isn't available yet" : "Identity verification isn't open yet"}
-            </p>
+            <p className="font-medium">Identity verification isn&apos;t open yet</p>
             <p className="text-muted-foreground">
-              {manualAvailable
-                ? "Upload your documents below and a team member will review them."
-                : "You don't need to do anything right now. Your progress is saved, and you can complete this step once it opens."}
+              You don&apos;t need to do anything right now. Your progress is saved, and you can complete this step once it opens.
             </p>
           </div>
         )
@@ -86,7 +83,7 @@ export default async function VerificationPage() {
             )}
           </div>
 
-          {record && record.status !== "NOT_STARTED" ? (
+          {record && record.status !== "NOT_STARTED" && record.provider !== "manual" ? (
             <ul className="space-y-2">
               {CHECKS.map(([key, label]) => {
                 const v = record[key];
@@ -148,10 +145,10 @@ export default async function VerificationPage() {
       {mocked && manualAvailable && record?.status !== "PENDING" && record?.status !== "VERIFIED" ? (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Or verify manually</CardTitle>
+            <CardTitle className="text-base">{automatedUnavailable ? "Send your photos" : "Or verify manually"}</CardTitle>
           </CardHeader>
           <CardContent className="pb-6">
-            <ManualVerificationUpload />
+            <ManualVerificationUpload code={selfieCode(session.user.id, record?.attempts ?? 0)} />
           </CardContent>
         </Card>
       ) : null}

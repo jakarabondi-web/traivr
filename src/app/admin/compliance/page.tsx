@@ -16,6 +16,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { StatusBadge } from "@/components/ui/badge-status";
 import { Badge } from "@/components/ui/badge";
 import { IdentityReviewForm } from "@/components/admin/identity-review-form";
+import { selfieCode } from "@/lib/identity/selfie-code";
+import { IdentityReviewCard } from "@/components/admin/identity-review-card";
 import { getManualVerificationPreviewUrls } from "@/server/services/manual-identity-verification";
 
 export const metadata: Metadata = { title: "Compliance" };
@@ -66,6 +68,9 @@ export default async function CompliancePage() {
     .map((v) => ({ ...v, expiryStatus: credentialExpiryStatus(v.expiresAt) }))
     .filter((v) => v.expiryStatus === "expiring_soon" || v.expiryStatus === "expired");
 
+  const manualPending = pendingVerifications.filter((v) => v.provider === "manual");
+  const vendorPending = pendingVerifications.filter((v) => v.provider !== "manual");
+
   const previewsByUserId = new Map(
     await Promise.all(
       pendingVerifications
@@ -94,55 +99,47 @@ export default async function CompliancePage() {
         <CardContent className="pb-6">
           {pendingVerifications.length === 0 ? (
             <EmptyState icon={UserCheck} title="Nothing waiting on a human"
-              description="Verifications the automated vendor couldn't decide on its own land here." />
-          ) : (
+              description="ID checks that need a person to decide appear here." />
+          ) : null}
+          {manualPending.length > 0 ? (
+            <ul className="space-y-4">
+              {manualPending.map((v) => (
+                <IdentityReviewCard
+                  key={v.id}
+                  userId={v.userId}
+                  name={`${v.user.firstName} ${v.user.lastName}`}
+                  email={v.user.email}
+                  submitted={v.submittedAt?.toLocaleDateString() ?? "—"}
+                  code={selfieCode(v.userId, v.attempts - 1)}
+                  documentUrl={previewsByUserId.get(v.userId)?.documentUrl ?? null}
+                  selfieUrl={previewsByUserId.get(v.userId)?.selfieUrl ?? null}
+                  canReview={canReview}
+                />
+              ))}
+            </ul>
+          ) : null}
+          {vendorPending.length > 0 ? (
             <Table>
               <TableHeader><TableRow>
-                <TableHead>Trainer</TableHead><TableHead>Submitted</TableHead><TableHead>Source</TableHead><TableHead>Images</TableHead>
+                <TableHead>Trainer</TableHead><TableHead>Submitted</TableHead><TableHead>Source</TableHead>
                 {canReview ? <TableHead></TableHead> : null}
               </TableRow></TableHeader>
               <TableBody>
-                {pendingVerifications.map((v) => {
+                {vendorPending.map((v) => {
                   const failed = [
                     v.documentAuthentic === "FAIL" ? "Document" : null,
                     v.livenessPassed === "FAIL" ? "Liveness" : null,
                     v.faceMatchPassed === "FAIL" ? "Face match" : null,
                     v.duplicateCheckPassed === "FAIL" ? "Duplicate" : null,
                   ].filter(Boolean) as string[];
-                  const isManual = v.provider === "manual";
-                  const previews = previewsByUserId.get(v.userId);
                   return (
                     <TableRow key={v.id}>
                       <TableCell>{v.user.firstName} {v.user.lastName} <span className="text-muted-foreground">({v.user.email})</span></TableCell>
                       <TableCell className="text-xs text-muted-foreground">{v.submittedAt?.toLocaleDateString() ?? "—"}</TableCell>
                       <TableCell>
-                        {isManual ? (
-                          <Badge variant="secondary">Manual upload</Badge>
-                        ) : (
                           <div className="flex flex-wrap gap-1">
                             {failed.length === 0 ? <Badge variant="outline">Vendor</Badge> : failed.map((f) => <Badge key={f} variant="warning">{f}</Badge>)}
                           </div>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {isManual && previews ? (
-                          <div className="flex gap-2">
-                            {previews.documentUrl ? (
-                              <a href={previews.documentUrl} target="_blank" rel="noreferrer" className="block">
-                                {/* eslint-disable-next-line @next/next/no-img-element -- a short-lived signed S3 URL, not an asset Next's optimizer can process */}
-                                <img src={previews.documentUrl} alt="Uploaded ID" className="size-14 rounded-md border border-border object-cover" />
-                              </a>
-                            ) : null}
-                            {previews.selfieUrl ? (
-                              <a href={previews.selfieUrl} target="_blank" rel="noreferrer" className="block">
-                                {/* eslint-disable-next-line @next/next/no-img-element -- a short-lived signed S3 URL, not an asset Next's optimizer can process */}
-                                <img src={previews.selfieUrl} alt="Uploaded selfie" className="size-14 rounded-md border border-border object-cover" />
-                              </a>
-                            ) : null}
-                          </div>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        )}
                       </TableCell>
                       {canReview ? (
                         <TableCell className="text-right">
@@ -154,7 +151,7 @@ export default async function CompliancePage() {
                 })}
               </TableBody>
             </Table>
-          )}
+          ) : null}
         </CardContent>
       </Card>
 

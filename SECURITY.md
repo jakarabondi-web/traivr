@@ -48,8 +48,9 @@ signal to push the work to the vendor instead.
 
 When no vendor is configured, trainers may instead submit to **manual,
 human review**: an ID photo and a selfie uploaded directly
-(`src/server/services/manual-identity-verification.ts`), stored in private
-S3-compatible object storage (`src/lib/storage/s3.ts`) via `FileAsset` rows
+(`src/server/services/manual-identity-verification.ts`), stored either in a
+private S3-compatible bucket or, when none is configured, AES-256-GCM encrypted
+in the app database (`src/lib/storage/private-files.ts`), via `FileAsset` rows
 referenced from `IdentityVerification.documentAssetId` /
 `.selfieAssetId` — never inline columns on `IdentityVerification` itself,
 and never a public URL; only short-lived signed URLs generated per admin
@@ -71,6 +72,12 @@ BIPA scope for as long as the images exist. Two things bound that exposure:
   `ManualVerificationUpload` (`src/components/trainer/verification-panel.tsx`)
   states images are stored only until reviewed, then deleted, and that
   there's no automated liveness check.
+
+- **The selfie carries a one-off code** (`src/lib/identity/selfie-code.ts`)
+  written on paper, so a photo lifted from elsewhere doesn't pass. It deters
+  casual fraud; it is not certified liveness detection.
+- **Database backups outlive the delete.** A provider's point-in-time history
+  can hold the encrypted bytes until its retention window ends.
 
 Treat this as a bridge to a real vendor, not a permanent replacement — the
 gap it leaves (no anti-spoof detection) is exactly what iBeta/ISO 30107-3

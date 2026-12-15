@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition, useActionState } from "react";
+import { startTransition, useEffect, useState, useTransition, useActionState } from "react";
 import { useRouter } from "next/navigation";
 import { ShieldCheck, RefreshCw, Upload } from "lucide-react";
 
@@ -9,6 +9,7 @@ import {
   submitManualVerificationAction,
   type ActionState as ManualActionState,
 } from "@/server/actions/manual-verification";
+import { shrinkImage } from "@/lib/utils/shrink-image";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -80,22 +81,39 @@ export function VerificationStarter() {
  * and there's no automated liveness/anti-spoof check, just a human looking
  * at two photos.
  */
-export function ManualVerificationUpload() {
+export function ManualVerificationUpload({ code }: { code: string }) {
   const [state, action, pending] = useActionState(submitManualVerificationAction, manualInitialState);
   const [consented, setConsented] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    setPhotoError(null);
+    setPreparing(true);
+    try {
+      for (const field of ["document", "selfie"]) data.set(field, await shrinkImage(data.get(field) as File));
+      startTransition(() => action(data));
+    } catch {
+      setPhotoError("We couldn't read one of those photos. Take it again, or choose a JPEG or PNG.");
+    } finally {
+      setPreparing(false);
+    }
+  }
 
   if (state.status === "success") {
     return <p className="text-sm text-success">{state.message}</p>;
   }
 
   return (
-    <form action={action} className="space-y-4">
+    <form onSubmit={submit} className="space-y-4">
       <div className="rounded-lg border border-border bg-muted/40 p-4 text-sm">
         <p className="font-medium">What happens with manual review</p>
         <ul className="mt-2 space-y-1 text-muted-foreground">
-          <li>• You upload a photo of a government-issued ID and a selfie</li>
-          <li>• A team member compares them by eye and makes the call — there&apos;s no automated liveness check</li>
-          <li>• We store both images only until that decision is made, then delete them</li>
+          <li>• You send a photo of a government-issued ID and a selfie</li>
+          <li>• A team member compares them by eye and makes the decision</li>
+          <li>• Both photos are stored encrypted, and deleted once the decision is made</li>
         </ul>
       </div>
 
@@ -104,7 +122,10 @@ export function ManualVerificationUpload() {
         <Input id="manual-document" name="document" type="file" accept="image/jpeg,image/png,image/webp" required />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="manual-selfie">Selfie</Label>
+        <Label htmlFor="manual-selfie">Selfie holding your code</Label>
+        <p className="text-sm text-muted-foreground">
+          Write <strong className="font-mono text-base text-foreground">{code}</strong> on paper and hold it next to your face.
+        </p>
         <Input id="manual-selfie" name="selfie" type="file" accept="image/jpeg,image/png,image/webp" required />
       </div>
 
@@ -121,11 +142,13 @@ export function ManualVerificationUpload() {
       </Label>
       <input type="hidden" name="consent" value={consented ? "true" : "false"} />
 
-      {state.status === "error" ? <p className="text-sm text-destructive">{state.message}</p> : null}
+      {photoError || state.status === "error" ? (
+        <p role="alert" className="text-sm text-destructive">{photoError ?? state.message}</p>
+      ) : null}
 
-      <Button type="submit" variant="outline" disabled={pending || !consented}>
+      <Button type="submit" variant="violet" disabled={pending || preparing || !consented}>
         <Upload className="size-4" />
-        {pending ? "Uploading…" : "Submit for manual review"}
+        {pending || preparing ? "Uploading…" : "Submit for manual review"}
       </Button>
     </form>
   );

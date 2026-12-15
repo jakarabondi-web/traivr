@@ -41,10 +41,12 @@ const { submitManualVerification, getManualVerificationPreviewUrls, ManualVerifi
 
 function makeFile(name: string, type: string, sizeBytes: number): File {
   const bytes = new Uint8Array(sizeBytes);
+  bytes.set([0xff, 0xd8, 0xff]);
   return new File([bytes], name, { type });
 }
 
 beforeEach(() => {
+  vi.unstubAllEnvs();
   identityVerificationFindUnique.mockReset().mockResolvedValue(null);
   fileAssetCreate.mockReset().mockImplementation(({ data }: { data: Record<string, unknown> }) =>
     Promise.resolve({ id: `asset-${data.key}`, ...data })
@@ -74,8 +76,9 @@ const baseParams = {
 };
 
 describe("submitManualVerification", () => {
-  it("refuses when storage isn't configured", async () => {
+  it("refuses when no storage is available", async () => {
     isStorageConfigured.mockReturnValue(false);
+    vi.stubEnv("AUTH_SECRET", "");
 
     await expect(
       submitManualVerification({
@@ -97,6 +100,29 @@ describe("submitManualVerification", () => {
         selfieFile: makeFile("selfie.jpg", "image/jpeg", 1000),
       })
     ).rejects.toThrow(/already verified/i);
+  });
+
+  it("refuses a second submission while one is waiting", async () => {
+    identityVerificationFindUnique.mockResolvedValue({ status: "PENDING", provider: "manual", attempts: 1 });
+    await expect(
+      submitManualVerification({
+        ...baseParams,
+        documentFile: makeFile("id.jpg", "image/jpeg", 1000),
+        selfieFile: makeFile("selfie.jpg", "image/jpeg", 1000),
+      })
+    ).rejects.toThrow(/already with our team/);
+    expect(uploadPrivateFile).not.toHaveBeenCalled();
+  });
+
+  it("rejects a file that only claims to be an image", async () => {
+    await expect(
+      submitManualVerification({
+        ...baseParams,
+        documentFile: new File(["<html>"], "id.jpg", { type: "image/jpeg" }),
+        selfieFile: makeFile("selfie.jpg", "image/jpeg", 1000),
+      })
+    ).rejects.toThrow(/readable image/);
+    expect(uploadPrivateFile).not.toHaveBeenCalled();
   });
 
   it("refuses past the attempt limit", async () => {
@@ -151,9 +177,23 @@ describe("submitManualVerification", () => {
   });
 });
 
+describe("photo encryption", () => {
+  it("round-trips and never stores the photo in the clear", async () => {
+    vi.stubEnv("AUTH_SECRET", "test-secret");
+    const { encryptBytes, decryptBytes } = await import("@/lib/storage/private-files");
+    const photo = Buffer.from("not really a photo, but recognisable");
+    const stored = encryptBytes(photo);
+    expect(stored.includes(photo)).toBe(false);
+    expect(decryptBytes(stored).equals(photo)).toBe(true);
+    stored[40] ^= 1;
+    expect(() => decryptBytes(stored)).toThrow();
+  });
+});
+
 describe("getManualVerificationPreviewUrls", () => {
-  it("returns nulls when storage isn't configured", async () => {
+  it("returns nulls when no storage is available", async () => {
     isStorageConfigured.mockReturnValue(false);
+    vi.stubEnv("AUTH_SECRET", "");
 
     const result = await getManualVerificationPreviewUrls({ documentAssetId: "a", selfieAssetId: "b" });
 

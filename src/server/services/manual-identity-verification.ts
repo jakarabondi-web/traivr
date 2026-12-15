@@ -2,7 +2,13 @@ import { isDisallowedSimulatedIdentity } from "@/lib/simulation";
 import crypto from "node:crypto";
 
 import { prisma } from "@/lib/db/prisma";
-import { isStorageConfigured, uploadPrivateFile, getSignedReadUrl, StorageError } from "@/lib/storage/s3";
+import {
+  currentBucket,
+  isPrivateStorageAvailable,
+  removePrivateFile,
+  reviewerUrl,
+  storePrivateFile,
+} from "@/lib/storage/private-files";
 import { MAX_VERIFICATION_ATTEMPTS } from "@/server/services/identity-verification";
 
 export class ManualVerificationError extends Error {}
@@ -17,6 +23,14 @@ function validateImage(label: string, file: File) {
   if (file.size > MAX_FILE_BYTES) {
     throw new ManualVerificationError(`${label} is too large — 8MB maximum.`);
   }
+}
+
+/** The declared type comes from the browser; check what the file really is. */
+function assertImageBytes(label: string, b: Buffer) {
+  const jpeg = b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+  const png = b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  const webp = b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP";
+  if (!jpeg && !png && !webp) throw new ManualVerificationError(`${label} isn't a readable image. Take the photo again.`);
 }
 
 /**
@@ -38,9 +52,9 @@ export async function submitManualVerification(params: {
   consentVersion: string;
   ipAddress?: string;
 }) {
-  if (!isStorageConfigured()) {
+  if (!isPrivateStorageAvailable()) {
     throw new ManualVerificationError(
-      "Manual verification isn't available in this environment yet — object storage isn't configured. Ask an administrator."
+      "Manual verification isn't available in this environment yet. Ask an administrator."
     );
   }
 
@@ -48,6 +62,10 @@ export async function submitManualVerification(params: {
   const simulated = isDisallowedSimulatedIdentity(existing?.providerRef);
   if (existing?.status === "VERIFIED" && !simulated) {
     throw new ManualVerificationError("Your identity is already verified.");
+  }
+  // A second submission would orphan the photos already waiting.
+  if (existing?.status === "PENDING" && existing.provider === "manual") {
+    throw new ManualVerificationError("Your photos are already with our team for review.");
   }
   if (existing && !simulated && existing.attempts >= MAX_VERIFICATION_ATTEMPTS) {
     throw new ManualVerificationError(
@@ -63,23 +81,29 @@ export async function submitManualVerification(params: {
     params.selfieFile.arrayBuffer().then((b) => Buffer.from(b)),
   ]);
 
+  assertImageBytes("ID photo", documentBuffer);
+  assertImageBytes("Selfie", selfieBuffer);
+
   const stamp = crypto.randomUUID();
   const documentKey = `identity-verification/${params.userId}/${stamp}-document`;
   const selfieKey = `identity-verification/${params.userId}/${stamp}-selfie`;
 
+  const bucket = currentBucket();
+  const discard = () =>
+    Promise.all([documentKey, selfieKey].map((k) => removePrivateFile({ bucket, key: k }).catch(() => {})));
+
   try {
     await Promise.all([
-      uploadPrivateFile({ key: documentKey, body: documentBuffer, contentType: params.documentFile.type }),
-      uploadPrivateFile({ key: selfieKey, body: selfieBuffer, contentType: params.selfieFile.type }),
+      storePrivateFile({ key: documentKey, body: documentBuffer, contentType: params.documentFile.type }),
+      storePrivateFile({ key: selfieKey, body: selfieBuffer, contentType: params.selfieFile.type }),
     ]);
   } catch (err) {
-    if (err instanceof StorageError) throw new ManualVerificationError("Upload failed. Try again in a moment.");
-    throw err;
+    console.error("[manual-identity] upload failed:", err);
+    await discard();
+    throw new ManualVerificationError("Upload failed. Try again in a moment.");
   }
 
-  const bucket = process.env.STORAGE_BUCKET!;
-
-  await prisma.$transaction(async (tx) => {
+  const save = prisma.$transaction(async (tx) => {
     const [documentAsset, selfieAsset] = await Promise.all([
       tx.fileAsset.create({
         data: { ownerId: params.userId, bucket, key: documentKey, contentType: params.documentFile.type, sizeBytes: params.documentFile.size },
@@ -140,6 +164,12 @@ export async function submitManualVerification(params: {
       },
     });
   });
+
+  // Never leave photos behind that no record points at.
+  await save.catch(async (err) => {
+    await discard();
+    throw err;
+  });
 }
 
 /** Short-lived preview URLs for an admin reviewing a manual submission — generate fresh per page view, never store. */
@@ -147,7 +177,7 @@ export async function getManualVerificationPreviewUrls(record: {
   documentAssetId: string | null;
   selfieAssetId: string | null;
 }): Promise<{ documentUrl: string | null; selfieUrl: string | null }> {
-  if (!isStorageConfigured() || (!record.documentAssetId && !record.selfieAssetId)) {
+  if (!isPrivateStorageAvailable() || (!record.documentAssetId && !record.selfieAssetId)) {
     return { documentUrl: null, selfieUrl: null };
   }
 
@@ -158,8 +188,8 @@ export async function getManualVerificationPreviewUrls(record: {
   const selfieAsset = assets.find((a) => a.id === record.selfieAssetId);
 
   const [documentUrl, selfieUrl] = await Promise.all([
-    documentAsset ? getSignedReadUrl(documentAsset.key) : Promise.resolve(null),
-    selfieAsset ? getSignedReadUrl(selfieAsset.key) : Promise.resolve(null),
+    documentAsset ? reviewerUrl(documentAsset) : Promise.resolve(null),
+    selfieAsset ? reviewerUrl(selfieAsset) : Promise.resolve(null),
   ]);
 
   return { documentUrl, selfieUrl };

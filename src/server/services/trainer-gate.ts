@@ -4,7 +4,7 @@ import type { AssessmentAttemptStatus, IdentityStatus, VerificationCheckResult }
 import { prisma } from "@/lib/db/prisma";
 import { getIdentityProvider } from "@/lib/identity";
 import { isDisallowedSimulatedIdentity, simulationsAllowed } from "@/lib/simulation";
-import { isStorageConfigured } from "@/lib/storage/s3";
+import { isPrivateStorageAvailable } from "@/lib/storage/private-files";
 import { evaluateTrainerGate, type TrainerGateState } from "@/lib/permissions/gating";
 import { surfaceForRoles, type GlobalRole } from "@/lib/permissions/roles";
 import { isReadinessComplete } from "@/server/services/readiness";
@@ -40,7 +40,7 @@ export async function getTrainerGate(userId: string): Promise<TrainerGateState> 
       identity && !isDisallowedSimulatedIdentity(identity.providerRef) ? identity.status : null,
     hasPassedAssessment: Boolean(passedAttempt),
     readinessComplete,
-    identityAvailable: !getIdentityProvider().isMocked() || simulationsAllowed() || isStorageConfigured(),
+    identityAvailable: !getIdentityProvider().isMocked() || simulationsAllowed() || isPrivateStorageAvailable(),
   });
 }
 

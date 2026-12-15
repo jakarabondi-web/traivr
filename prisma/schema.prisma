@@ -1692,6 +1692,17 @@ model RiskFlag {
   @@map("risk_flags")
 }
 
+/// Encrypted bytes for identity photos awaiting review when no S3 bucket is
+/// configured. Rows are deleted as soon as a decision is recorded. See
+/// src/lib/storage/private-files.ts.
+model PrivateFile {
+  key       String   @id
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  @@map("private_files")
+}
+
 model FileAsset {
   id         String   @id @default(uuid())
   ownerId    String?

@@ -4,6 +4,9 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 
 import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/db/prisma";
+import { sendEmail } from "@/lib/email/client";
+import { identityWaitingEmail } from "@/emails/identity";
 import { clientIpFromHeaders } from "@/lib/security/geolocation";
 import { ManualVerificationError, submitManualVerification } from "@/server/services/manual-identity-verification";
 
@@ -46,6 +49,19 @@ export async function submitManualVerificationAction(
     if (err instanceof ManualVerificationError) return { status: "error", message: err.message };
     throw err;
   }
+
+  const admins = await prisma.user.findMany({
+    where: { status: "ACTIVE", roles: { some: { role: { key: "SUPER_ADMIN" } } } },
+    select: { email: true },
+    take: 5,
+  });
+  await Promise.all(
+    admins.map((a) =>
+      sendEmail({ to: a.email, ...identityWaitingEmail() }).catch((err) =>
+        console.error("[identity] reviewer email failed:", err)
+      )
+    )
+  );
 
   revalidatePath("/trainer/verification");
   return {
