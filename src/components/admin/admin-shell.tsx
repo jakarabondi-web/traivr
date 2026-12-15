@@ -20,6 +20,7 @@ import {
   FileClock,
   ShieldCheck,
   UserCog,
+  ScanFace,
   Settings,
 } from "lucide-react";
 
@@ -29,6 +30,7 @@ function buildNavSections(counts: {
   pendingApplications: number;
   payoutQueue: number;
   pendingProjectApplications: number;
+  identityQueue: number;
 }): NavSection[] {
   return [
     {
@@ -84,6 +86,7 @@ function buildNavSections(counts: {
     {
       label: "Trust & safety",
       items: [
+        { href: "/admin/identity", label: "ID checks", icon: ScanFace, badge: counts.identityQueue || undefined },
         { href: "/admin/support", label: "Support", icon: LifeBuoy },
         { href: "/admin/fraud", label: "Fraud alerts", icon: ShieldAlert },
         { href: "/admin/compliance", label: "Compliance", icon: ShieldCheck },
@@ -107,6 +110,7 @@ export function AdminShell({
   pendingApplications = 0,
   payoutQueue = 0,
   pendingProjectApplications = 0,
+  identityQueue = 0,
   children,
 }: {
   userName: string;
@@ -115,11 +119,12 @@ export function AdminShell({
   pendingApplications?: number;
   payoutQueue?: number;
   pendingProjectApplications?: number;
+  identityQueue?: number;
   children: React.ReactNode;
 }) {
   return (
     <DashboardShell
-      navSections={buildNavSections({ pendingApplications, payoutQueue, pendingProjectApplications })}
+      navSections={buildNavSections({ pendingApplications, payoutQueue, pendingProjectApplications, identityQueue })}
       surfaceLabel="Admin console"
       userName={userName}
       userEmail={userEmail}

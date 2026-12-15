@@ -30,6 +30,13 @@ export async function reviewVerificationAction(_prev: ActionState, formData: For
   });
   if (!parsed.success) return { status: "error", message: parsed.error.issues[0]?.message ?? "Check your notes." };
 
+  // Photo submissions go through the review desk, which enforces its checks.
+  const record = await prisma.identityVerification.findUnique({
+    where: { userId: parsed.data.userId },
+    select: { provider: true },
+  });
+  if (record?.provider === "manual") return { status: "error", message: "Open ID checks to review this one." };
+
   try {
     await reviewVerification({
       userId: parsed.data.userId,

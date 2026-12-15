@@ -10,10 +10,11 @@ function humanizeRole(role?: string) {
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
 
-  const [pendingApplications, payoutQueue, pendingProjectApplications] = await Promise.all([
+  const [pendingApplications, payoutQueue, pendingProjectApplications, identityQueue] = await Promise.all([
     prisma.application.count({ where: { status: { in: ["SUBMITTED", "UNDER_REVIEW"] } } }),
     prisma.payoutRequest.count({ where: { status: { in: ["REQUESTED", "APPROVED"] } } }),
     prisma.projectApplication.count({ where: { status: "APPLIED" } }),
+    prisma.identityVerification.count({ where: { provider: "manual", status: "PENDING" } }),
   ]);
 
   return (
@@ -24,6 +25,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       pendingApplications={pendingApplications}
       payoutQueue={payoutQueue}
       pendingProjectApplications={pendingProjectApplications}
+      identityQueue={identityQueue}
     >
       {children}
     </AdminShell>

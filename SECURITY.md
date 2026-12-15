@@ -73,6 +73,20 @@ BIPA scope for as long as the images exist. Two things bound that exposure:
   states images are stored only until reviewed, then deleted, and that
   there's no automated liveness check.
 
+- **Face comparison runs in the reviewer's browser** (`src/lib/identity/review/compare-faces.ts`)
+  with models served from this site. Descriptors live only inside that function:
+  never return, log, or store one. What is kept is a single similarity score and
+  the reviewer's decision. Searching one face against every account (1:N) is
+  deliberately not built, because it would mean storing templates.
+- **The comparison advises; a person decides.** It is known to be less reliable
+  for some groups, including people with darker skin, and for old ID portraits.
+  Never wire it to approve or reject. The tool's reading is written to the audit
+  log beside each decision so patterns of error can be found.
+- **It is still biometric processing**, even without storage. Consent text is
+  versioned (`manual-v2`); the published privacy policy must cover it before
+  real submissions.
+- **ID numbers are kept only as a keyed hash** (`documentNumberHash`), to catch
+  one ID used on two accounts.
 - **The selfie carries a one-off code** (`src/lib/identity/selfie-code.ts`)
   written on paper, so a photo lifted from elsewhere doesn't pass. It deters
   casual fraud; it is not certified liveness detection.

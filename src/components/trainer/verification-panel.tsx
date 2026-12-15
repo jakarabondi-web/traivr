@@ -112,21 +112,23 @@ export function ManualVerificationUpload({ code }: { code: string }) {
         <p className="font-medium">What happens with manual review</p>
         <ul className="mt-2 space-y-1 text-muted-foreground">
           <li>• You send a photo of a government-issued ID and a selfie</li>
-          <li>• A team member compares them by eye and makes the decision</li>
+          <li>• Software compares the face on your ID with your selfie to help our reviewer</li>
+          <li>• A person always makes the decision</li>
           <li>• Both photos are stored encrypted, and deleted once the decision is made</li>
+          <li>• We don&apos;t keep face data. We keep the result and a scrambled code of your ID number, to stop one ID being used on two accounts</li>
         </ul>
       </div>
 
       <div className="space-y-1.5">
         <Label htmlFor="manual-document">Photo of your ID</Label>
-        <Input id="manual-document" name="document" type="file" accept="image/jpeg,image/png,image/webp" required />
+        <PhotoField id="manual-document" name="document" />
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="manual-selfie">Selfie holding your code</Label>
         <p className="text-sm text-muted-foreground">
           Write <strong className="font-mono text-base text-foreground">{code}</strong> on paper and hold it next to your face.
         </p>
-        <Input id="manual-selfie" name="selfie" type="file" accept="image/jpeg,image/png,image/webp" required />
+        <PhotoField id="manual-selfie" name="selfie" />
       </div>
 
       <Label className="flex items-start gap-2.5 text-sm font-normal">
@@ -136,8 +138,8 @@ export function ManualVerificationUpload({ code }: { code: string }) {
           className="mt-0.5"
         />
         <span>
-          I consent to submitting these images for manual identity review, and understand they&apos;re
-          stored only until a team member reviews them, then deleted.
+          I consent to these photos being used to verify my identity, including comparing my face with
+          my ID using software, and understand they&apos;re deleted once a team member decides.
         </span>
       </Label>
       <input type="hidden" name="consent" value={consented ? "true" : "false"} />
@@ -151,6 +153,39 @@ export function ManualVerificationUpload({ code }: { code: string }) {
         {pending || preparing ? "Uploading…" : "Submit for manual review"}
       </Button>
     </form>
+  );
+}
+
+/** File picker that shows the photo back and warns before a poor one is sent. */
+function PhotoField({ id, name }: { id: string; name: string }) {
+  const [preview, setPreview] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
+
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+
+  async function choose(file: File | undefined) {
+    setWarning(null);
+    if (!file) return setPreview(null);
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    try {
+      const { loadPhoto, measureQuality } = await import("@/lib/identity/review/compare-faces");
+      const q = measureQuality(await loadPhoto(url));
+      if (q.blurry) setWarning("This photo looks blurry. Taking it again will avoid a delay.");
+      else if (q.dark) setWarning("This photo is dark. Try again in better light.");
+      else if (q.bright) setWarning("This photo is too bright. Avoid flash and glare.");
+    } catch {
+      setWarning("We couldn't open this photo. Choose a JPEG or PNG.");
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <Input id={id} name={name} type="file" accept="image/jpeg,image/png,image/webp" required onChange={(e) => void choose(e.target.files?.[0])} />
+      {/* eslint-disable-next-line @next/next/no-img-element -- local preview, nothing is uploaded yet */}
+      {preview ? <img src={preview} alt="Your chosen photo" className="max-h-48 rounded-md border border-border" /> : null}
+      {warning ? <p role="status" className="text-sm text-warning-foreground">{warning}</p> : null}
+    </div>
   );
 }
 

@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
 import { can } from "@/lib/permissions/can";
-import { DATABASE_BUCKET, readDatabaseFile } from "@/lib/storage/private-files";
+import { readPrivateFile } from "@/lib/storage/private-files";
 
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
@@ -21,9 +21,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     select: { id: true },
   });
   const asset = pending ? await prisma.fileAsset.findUnique({ where: { id } }) : null;
-  if (!asset || asset.bucket !== DATABASE_BUCKET || !IMAGE_TYPES.has(asset.contentType ?? "")) return notFound();
+  if (!asset || !IMAGE_TYPES.has(asset.contentType ?? "")) return notFound();
 
-  const body = await readDatabaseFile(asset.key);
+  const body = await readPrivateFile(asset);
   if (!body) return notFound();
 
   return new NextResponse(new Uint8Array(body), {

@@ -30,6 +30,6 @@ export function identityWaitingEmail() {
   return {
     subject: `An ID check is waiting for review on ${brand.name}`,
     html: shell(`<p>A trainer has submitted their ID for review.</p>
-<p><a href="${appUrl()}/admin/compliance" style="color:#3450e0">Review it</a></p>`),
+<p><a href="${appUrl()}/admin/identity" style="color:#3450e0">Review it</a></p>`),
   };
 }

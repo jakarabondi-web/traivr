@@ -6,7 +6,6 @@ import {
   currentBucket,
   isPrivateStorageAvailable,
   removePrivateFile,
-  reviewerUrl,
   storePrivateFile,
 } from "@/lib/storage/private-files";
 import { MAX_VERIFICATION_ATTEMPTS } from "@/server/services/identity-verification";
@@ -60,14 +59,15 @@ export async function submitManualVerification(params: {
 
   const existing = await prisma.identityVerification.findUnique({ where: { userId: params.userId } });
   const simulated = isDisallowedSimulatedIdentity(existing?.providerRef);
-  if (existing?.status === "VERIFIED" && !simulated) {
+  const expired = Boolean(existing?.expiresAt && existing.expiresAt <= new Date());
+  if (existing?.status === "VERIFIED" && !simulated && !expired) {
     throw new ManualVerificationError("Your identity is already verified.");
   }
   // A second submission would orphan the photos already waiting.
   if (existing?.status === "PENDING" && existing.provider === "manual") {
     throw new ManualVerificationError("Your photos are already with our team for review.");
   }
-  if (existing && !simulated && existing.attempts >= MAX_VERIFICATION_ATTEMPTS) {
+  if (existing && !simulated && !expired && existing.attempts >= MAX_VERIFICATION_ATTEMPTS) {
     throw new ManualVerificationError(
       "You've reached the maximum number of verification attempts. Contact support to continue."
     );
@@ -139,7 +139,7 @@ export async function submitManualVerification(params: {
         providerRef: null,
         documentAssetId: documentAsset.id,
         selfieAssetId: selfieAsset.id,
-        attempts: simulated ? 1 : { increment: 1 },
+        attempts: simulated || expired ? 1 : { increment: 1 },
         submittedAt: new Date(),
         // A fresh submission — any prior automated check outcomes no longer
         // apply, and a reviewer shouldn't see stale PASS/FAIL badges next to
@@ -149,6 +149,8 @@ export async function submitManualVerification(params: {
         faceMatchPassed: null,
         duplicateCheckPassed: null,
         faceMatchScore: null,
+        expiresAt: null,
+        verifiedAt: null,
         reviewedBy: null,
         reviewedAt: null,
         notes: null,
@@ -170,27 +172,4 @@ export async function submitManualVerification(params: {
     await discard();
     throw err;
   });
-}
-
-/** Short-lived preview URLs for an admin reviewing a manual submission — generate fresh per page view, never store. */
-export async function getManualVerificationPreviewUrls(record: {
-  documentAssetId: string | null;
-  selfieAssetId: string | null;
-}): Promise<{ documentUrl: string | null; selfieUrl: string | null }> {
-  if (!isPrivateStorageAvailable() || (!record.documentAssetId && !record.selfieAssetId)) {
-    return { documentUrl: null, selfieUrl: null };
-  }
-
-  const assets = await prisma.fileAsset.findMany({
-    where: { id: { in: [record.documentAssetId, record.selfieAssetId].filter((x): x is string => Boolean(x)) } },
-  });
-  const documentAsset = assets.find((a) => a.id === record.documentAssetId);
-  const selfieAsset = assets.find((a) => a.id === record.selfieAssetId);
-
-  const [documentUrl, selfieUrl] = await Promise.all([
-    documentAsset ? reviewerUrl(documentAsset) : Promise.resolve(null),
-    selfieAsset ? reviewerUrl(selfieAsset) : Promise.resolve(null),
-  ]);
-
-  return { documentUrl, selfieUrl };
 }

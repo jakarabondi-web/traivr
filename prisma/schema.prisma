@@ -564,9 +564,14 @@ model IdentityVerification {
   documentAssetId String?
   selfieAssetId   String?
 
+  /// Keyed hash of country + ID number, entered by the reviewer. Lets one ID
+  /// be spotted on two accounts without keeping the number itself.
+  documentNumberHash String?
+
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([status])
+  @@index([documentNumberHash])
   @@map("identity_verifications")
 }
 

@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
 import { prisma } from "@/lib/db/prisma";
-import { deletePrivateFile, getSignedReadUrl, isStorageConfigured, uploadPrivateFile } from "@/lib/storage/s3";
+import { deletePrivateFile, isStorageConfigured, readPrivateObject, uploadPrivateFile } from "@/lib/storage/s3";
 
 /**
  * Where identity photos wait for review.
@@ -54,13 +54,8 @@ export async function removePrivateFile(asset: { bucket: string; key: string }):
   await prisma.privateFile.deleteMany({ where: { key: asset.key } });
 }
 
-/** A URL only an authorised reviewer can open: signed for S3, permission-checked for the database. */
-export async function reviewerUrl(asset: { id: string; bucket: string; key: string }): Promise<string> {
-  if (asset.bucket !== DATABASE_BUCKET) return getSignedReadUrl(asset.key);
-  return `/api/admin/identity-image/${asset.id}`;
-}
-
-export async function readDatabaseFile(fileKey: string): Promise<Buffer | null> {
-  const row = await prisma.privateFile.findUnique({ where: { key: fileKey } });
+export async function readPrivateFile(asset: { bucket: string; key: string }): Promise<Buffer | null> {
+  if (asset.bucket !== DATABASE_BUCKET) return readPrivateObject(asset.key);
+  const row = await prisma.privateFile.findUnique({ where: { key: asset.key } });
   return row ? decryptBytes(Buffer.from(row.data)) : null;
 }

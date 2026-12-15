@@ -25,3 +25,6 @@ next-env.d.ts
 coverage/
 playwright-report/
 test-results/
+
+# Copied from node_modules at build (scripts/copy-identity-tools.mjs)
+public/vendor/

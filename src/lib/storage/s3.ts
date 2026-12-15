@@ -1,5 +1,4 @@
 import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 /**
  * S3-compatible object storage. Used for artifacts that must be genuinely
@@ -44,7 +43,7 @@ function s3() {
   return { client, bucket: c.bucket };
 }
 
-/** Uploads a private object. Never returns a public URL — use getSignedReadUrl to read it back. */
+/** Uploads a private object. Never returns a public URL — use readPrivateObject to read it back. */
 export async function uploadPrivateFile(params: {
   key: string;
   body: Buffer;
@@ -65,10 +64,11 @@ export async function uploadPrivateFile(params: {
   );
 }
 
-/** A time-limited URL for reading a private object — never store this, generate it fresh per view. */
-export async function getSignedReadUrl(key: string, expiresInSeconds = 300): Promise<string> {
+/** Reads a private object back, for a permission-checked route to serve. */
+export async function readPrivateObject(key: string): Promise<Buffer | null> {
   const { client, bucket } = s3();
-  return getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn: expiresInSeconds });
+  const res = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+  return res.Body ? Buffer.from(await res.Body.transformToByteArray()) : null;
 }
 
 export async function deletePrivateFile(key: string): Promise<void> {

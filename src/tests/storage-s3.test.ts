@@ -65,7 +65,6 @@ describe("configured storage", () => {
       DeleteObjectCommand: FakeCommand,
       GetObjectCommand: FakeCommand,
     }));
-    vi.doMock("@aws-sdk/s3-request-presigner", () => ({ getSignedUrl: vi.fn() }));
 
     setStorageEnv();
     const { uploadPrivateFile } = await import("@/lib/storage/s3");
@@ -75,7 +74,6 @@ describe("configured storage", () => {
       expect.objectContaining({ input: expect.objectContaining({ Bucket: "test-bucket", Key: "identity-verification/u1/doc" }) })
     );
     vi.doUnmock("@aws-sdk/client-s3");
-    vi.doUnmock("@aws-sdk/s3-request-presigner");
   });
 });
 
@@ -87,9 +85,9 @@ describe("unconfigured storage", () => {
     ).rejects.toThrow(StorageError);
   });
 
-  it("throws StorageError on getSignedReadUrl", async () => {
-    const { getSignedReadUrl, StorageError } = await import("@/lib/storage/s3");
-    await expect(getSignedReadUrl("k")).rejects.toThrow(StorageError);
+  it("throws StorageError on readPrivateObject", async () => {
+    const { readPrivateObject, StorageError } = await import("@/lib/storage/s3");
+    await expect(readPrivateObject("k")).rejects.toThrow(StorageError);
   });
 
   it("throws StorageError on deletePrivateFile", async () => {

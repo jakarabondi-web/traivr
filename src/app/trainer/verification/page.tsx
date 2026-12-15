@@ -37,6 +37,7 @@ export default async function VerificationPage() {
   const provider = getIdentityProvider();
   const mocked = provider.isMocked();
   const manualAvailable = isPrivateStorageAvailable();
+  const expired = record?.status === "VERIFIED" && credentialExpiryStatus(record.expiresAt) === "expired";
   const automatedUnavailable = mocked && !simulationsAllowed();
 
   return (
@@ -142,13 +143,13 @@ export default async function VerificationPage() {
         </CardContent>
       </Card>
 
-      {mocked && manualAvailable && record?.status !== "PENDING" && record?.status !== "VERIFIED" ? (
+      {mocked && manualAvailable && record?.status !== "PENDING" && (record?.status !== "VERIFIED" || expired) ? (
         <Card>
           <CardHeader>
             <CardTitle className="text-base">{automatedUnavailable ? "Send your photos" : "Or verify manually"}</CardTitle>
           </CardHeader>
           <CardContent className="pb-6">
-            <ManualVerificationUpload code={selfieCode(session.user.id, record?.attempts ?? 0)} />
+            <ManualVerificationUpload code={selfieCode(session.user.id, expired ? 0 : (record?.attempts ?? 0))} />
           </CardContent>
         </Card>
       ) : null}

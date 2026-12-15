@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ShieldCheck, FileCheck, Globe, UserCheck, CalendarClock } from "lucide-react";
 
@@ -8,6 +9,7 @@ import { prisma } from "@/lib/db/prisma";
 import { SIMULATED_IDENTITY_PREFIX, simulationsAllowed } from "@/lib/simulation";
 import { can } from "@/lib/permissions/can";
 import { credentialExpiryStatus, daysUntil } from "@/lib/utils/credential-expiry";
+import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/shared/page-header";
 import { KpiCard } from "@/components/shared/kpi-card";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -16,9 +18,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { StatusBadge } from "@/components/ui/badge-status";
 import { Badge } from "@/components/ui/badge";
 import { IdentityReviewForm } from "@/components/admin/identity-review-form";
-import { selfieCode } from "@/lib/identity/selfie-code";
-import { IdentityReviewCard } from "@/components/admin/identity-review-card";
-import { getManualVerificationPreviewUrls } from "@/server/services/manual-identity-verification";
 
 export const metadata: Metadata = { title: "Compliance" };
 
@@ -71,14 +70,6 @@ export default async function CompliancePage() {
   const manualPending = pendingVerifications.filter((v) => v.provider === "manual");
   const vendorPending = pendingVerifications.filter((v) => v.provider !== "manual");
 
-  const previewsByUserId = new Map(
-    await Promise.all(
-      pendingVerifications
-        .filter((v) => v.provider === "manual")
-        .map(async (v) => [v.userId, await getManualVerificationPreviewUrls(v)] as const)
-    )
-  );
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -102,21 +93,12 @@ export default async function CompliancePage() {
               description="ID checks that need a person to decide appear here." />
           ) : null}
           {manualPending.length > 0 ? (
-            <ul className="space-y-4">
-              {manualPending.map((v) => (
-                <IdentityReviewCard
-                  key={v.id}
-                  userId={v.userId}
-                  name={`${v.user.firstName} ${v.user.lastName}`}
-                  email={v.user.email}
-                  submitted={v.submittedAt?.toLocaleDateString() ?? "—"}
-                  code={selfieCode(v.userId, v.attempts - 1)}
-                  documentUrl={previewsByUserId.get(v.userId)?.documentUrl ?? null}
-                  selfieUrl={previewsByUserId.get(v.userId)?.selfieUrl ?? null}
-                  canReview={canReview}
-                />
-              ))}
-            </ul>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-4">
+              <p className="text-sm">
+                {manualPending.length} photo ID {manualPending.length === 1 ? "check is" : "checks are"} waiting.
+              </p>
+              <Button asChild size="sm"><Link href="/admin/identity">Open ID checks</Link></Button>
+            </div>
           ) : null}
           {vendorPending.length > 0 ? (
             <Table>

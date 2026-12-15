@@ -10,7 +10,6 @@ const transaction = vi.fn();
 
 const isStorageConfigured = vi.fn();
 const uploadPrivateFile = vi.fn();
-const getSignedReadUrl = vi.fn();
 
 vi.mock("@/lib/db/prisma", () => ({
   prisma: {
@@ -31,11 +30,10 @@ vi.mock("@/lib/db/prisma", () => ({
 vi.mock("@/lib/storage/s3", () => ({
   isStorageConfigured: (...a: unknown[]) => isStorageConfigured(...a),
   uploadPrivateFile: (...a: unknown[]) => uploadPrivateFile(...a),
-  getSignedReadUrl: (...a: unknown[]) => getSignedReadUrl(...a),
   StorageError: class StorageError extends Error {},
 }));
 
-const { submitManualVerification, getManualVerificationPreviewUrls, ManualVerificationError } = await import(
+const { submitManualVerification, ManualVerificationError } = await import(
   "@/server/services/manual-identity-verification"
 );
 
@@ -65,7 +63,6 @@ beforeEach(() => {
   );
   isStorageConfigured.mockReset().mockReturnValue(true);
   uploadPrivateFile.mockReset().mockResolvedValue(undefined);
-  getSignedReadUrl.mockReset().mockResolvedValue("https://signed.example.com/x");
   process.env.STORAGE_BUCKET = "test-bucket";
 });
 
@@ -187,35 +184,5 @@ describe("photo encryption", () => {
     expect(decryptBytes(stored).equals(photo)).toBe(true);
     stored[40] ^= 1;
     expect(() => decryptBytes(stored)).toThrow();
-  });
-});
-
-describe("getManualVerificationPreviewUrls", () => {
-  it("returns nulls when no storage is available", async () => {
-    isStorageConfigured.mockReturnValue(false);
-    vi.stubEnv("AUTH_SECRET", "");
-
-    const result = await getManualVerificationPreviewUrls({ documentAssetId: "a", selfieAssetId: "b" });
-
-    expect(result).toEqual({ documentUrl: null, selfieUrl: null });
-  });
-
-  it("returns nulls when neither asset id is set", async () => {
-    const result = await getManualVerificationPreviewUrls({ documentAssetId: null, selfieAssetId: null });
-    expect(result).toEqual({ documentUrl: null, selfieUrl: null });
-  });
-
-  it("generates signed urls for both assets", async () => {
-    fileAssetFindMany.mockResolvedValue([
-      { id: "doc-1", key: "identity-verification/user-1/x-document" },
-      { id: "selfie-1", key: "identity-verification/user-1/x-selfie" },
-    ]);
-
-    const result = await getManualVerificationPreviewUrls({ documentAssetId: "doc-1", selfieAssetId: "selfie-1" });
-
-    expect(getSignedReadUrl).toHaveBeenCalledWith("identity-verification/user-1/x-document");
-    expect(getSignedReadUrl).toHaveBeenCalledWith("identity-verification/user-1/x-selfie");
-    expect(result.documentUrl).toBe("https://signed.example.com/x");
-    expect(result.selfieUrl).toBe("https://signed.example.com/x");
   });
 });

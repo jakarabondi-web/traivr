@@ -56,7 +56,18 @@ const nextConfig: NextConfig = {
   // anything over 4.5MB, so a higher number here would not help.
   experimental: { serverActions: { bodySizeLimit: "4mb" } },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // The ID text reader is a WebAssembly worker. A worker runs under the
+      // policy on its own response, so only these files need the allowance.
+      {
+        source: "/vendor/identity/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: csp.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'") },
+          { key: "Cache-Control", value: "public, max-age=604800" },
+        ],
+      },
+    ];
   },
 };
 

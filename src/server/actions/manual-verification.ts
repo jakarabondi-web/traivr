@@ -42,7 +42,7 @@ export async function submitManualVerificationAction(
       email: session.user.email!,
       documentFile,
       selfieFile,
-      consentVersion: "manual-v1",
+      consentVersion: "manual-v2",
       ipAddress: ip,
     });
   } catch (err) {
