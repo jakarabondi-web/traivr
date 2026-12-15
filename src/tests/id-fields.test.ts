@@ -24,6 +24,14 @@ describe("readFields", () => {
     const f = readFields(card(["PENNSYLVANIA", 0, 0], ["DRIVER'S LICENSE", 300, 0], ["4d DLN: 16 655 764", 0, 50], ["3 DOB: 01/18/1979", 0, 90], ["4b EXP: 05/04/2030", 400, 90], ["4a ISS: 10/30/2024", 400, 130]), now);
     expect(f).toMatchObject({ country: "US", number: "16655764", expires: "2030-05-04" });
   });
+  it("copes with a worn licence label, and keeps numbers that start with D", () => {
+    const number = (line: string) => readFields(card(["NEW JERSEY", 0, 0], ["DRIVER'S LICENSE", 300, 0], [line, 0, 50]), now).number;
+    expect(number("4d D H6932 51149 18951")).toBe("H69325114918951");
+    expect(number("4dDLH6932 51149 18951")).toBe("H69325114918951");
+    expect(number("dDLN.16 655 764")).toBe("16655764");
+    expect(number("4d D1234567")).toBe("D1234567");
+    expect(number("4d DL D1234567")).toBe("D1234567");
+  });
   it("reads numbered fields on a UK licence", () => {
     const f = readFields(card(["DRIVING LICENCE", 0, 0], ["4a. 19.01.2021 4c. DVLA", 0, 50], ["4b. 18.01.2031", 0, 90], ["5. MORGA753116SM9IJ", 0, 130]), now);
     expect(f).toMatchObject({ country: "GB", number: "MORGA753116SM9IJ", expires: "2031-01-18" });

@@ -153,11 +153,13 @@ export function issuerOf(lines: PrintedLine[]): string | null {
 /** Strongest first: a national number outranks a bare "No." */
 const NUMBER_LABELS = [
   /USCIS\s?#?/,
-  /(?:^|[^A-Z])4\s?D\.?\s*(?:D\.?L\.?N?|LIC|ID|CUSTOMER)?\s*(?:NO|NUMBER|#)?[.:]?/,
+  // "4d DL"; faint print can lose the L, but "4d D1234567" is a whole number.
+  /(?:^|[^A-Z])4\s?D\.?\s*(?:D\.?\s?[LI1]?\.?\s?N?(?![A-Z0-9])|DLN?|LIC|ID|CUSTOMER)?\s*(?:NO|NUMBER|#)?[.:]?/,
   /(?:ID(?:ENTITY|ENTIFICATION)?|KITAMBULISHO)(?:\s*CARD)?\s*(?:NUMBER|NUMB|NUM|NO(?![A-Z])|#)[.:]?/,
   /PASSPORT\s*(?:NUMBER|NO(?![A-Z])|#)[.:]?/,
   /(?:DRIVER.{0,3}\s?)?LICEN[CS]E\s*(?:NUMBER|NO(?![A-Z])|#)[.:]?/,
-  /(?:^|[^A-Z])(?:DLN|DL\s?(?:NO|NUMBER|#)|LIC\s?#|LIC\.?\s?NO)[.:]?/,
+  /DLN[.:]?/,
+  /(?:^|[^A-Z])(?:DL\s?(?:NO|NUMBER|#)|LIC\s?#|LIC\.?\s?NO)[.:]?/,
   /(?:^|[^A-Z])NIN(?![A-Z])[.:]?/,
   /(?:PERSONAL|DOCUMENT|DOC|CARD|PERMIT|NATIONAL|AADHAAR|CNIC|REGISTRATION)\s*(?:ID\s*)?(?:NUMBER|NO(?![A-Z])|#)[.:]?/,
   /(?:^|[^A-Z])DL[.:]?(?=\s|\d|$)/,
