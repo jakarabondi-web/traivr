@@ -111,9 +111,11 @@ export function ReviewDesk(props: {
       setPhotos({ state: "done", value: { doc, selfie } });
 
       let rotation = 0;
+      let compared = false;
       try {
         const result = await compareFaces(doc, selfie);
         rotation = result.documentRotation;
+        compared = true;
         if (!live) return;
         setFaces({ state: "done", value: result });
         if (!result.documentFace || !result.selfieFace) setView("document");
@@ -134,7 +136,15 @@ export function ReviewDesk(props: {
         const raw = read.text;
         const zone = readPassportZone(raw);
         const match = compareName(raw);
-        if (match.result !== "none") setUpright(read.rotation);
+        if (match.result !== "none") {
+          setUpright(read.rotation);
+          // Printed text settles which way is up; redo the faces if they guessed otherwise.
+          if (compared && read.rotation !== rotation) {
+            setFaces({ state: "working" });
+            const again = await compareFaces(doc, selfie, read.rotation);
+            if (live) setFaces({ state: "done", value: again });
+          }
+        }
         setText({ state: "done", value: { name: match.result, missing: match.missing, readable: raw.replace(/\W/g, "").length > 15 } });
         const foundNumber = suggestDocumentNumber(raw, zone);
         const foundExpiry = suggestExpiry(raw, zone);

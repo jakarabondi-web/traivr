@@ -35,3 +35,16 @@ export function photoQuality(grey: Uint8Array | Uint8ClampedArray, width: number
   const mean = light / n;
   return { blurry: variance < 35, dark: mean < 45, bright: mean > 235 };
 }
+
+type Point = { x: number; y: number };
+
+/**
+ * How likely a detected face is the right way up. On an upright face the mouth
+ * sits about 1.1 eye-widths below the eyes; landmarks forced onto a turned
+ * face come out squashed or inverted.
+ */
+export function uprightScore(confidence: number, left: Point, right: Point, mouth: Point): number {
+  const gap = Math.hypot(right.x - left.x, right.y - left.y) || 1;
+  const drop = (mouth.y - (left.y + right.y) / 2) / gap;
+  return Math.max(0, confidence - Math.abs(drop - 1.1));
+}

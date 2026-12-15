@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { documentNumberHash } from "@/lib/identity/review/document-hash";
 import { findDates, matchName, mrzCheckDigit, readPassportZone, suggestDocumentNumber, suggestExpiry } from "@/lib/identity/review/document-text";
-import { faceAdvice, photoQuality } from "@/lib/identity/review/face-score";
+import { faceAdvice, photoQuality, uprightScore } from "@/lib/identity/review/face-score";
 
 process.env.AUTH_SECRET ??= "test-only-secret";
 
@@ -58,6 +58,15 @@ describe("document hash", () => {
     expect(documentNumberHash("ke", "A123456")).toBe(a);
     expect(documentNumberHash("UG", "A123456")).not.toBe(a);
     expect(a).not.toContain("123456");
+  });
+});
+
+describe("uprightScore", () => {
+  it("prefers the upright face even when the flipped one is more confident", () => {
+    const eyes = [{ x: 0, y: 0 }, { x: 100, y: 0 }] as const;
+    const upright = uprightScore(0.806, ...eyes, { x: 50, y: 107 });
+    const flipped = uprightScore(0.838, ...eyes, { x: 50, y: 56 });
+    expect(upright).toBeGreaterThan(flipped);
   });
 });
 

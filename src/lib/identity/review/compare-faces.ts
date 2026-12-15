@@ -1,4 +1,4 @@
-import { photoQuality, type PhotoQuality } from "./face-score";
+import { photoQuality, uprightScore, type PhotoQuality } from "./face-score";
 
 /**
  * Face comparison, run entirely in the reviewer's browser with models served
@@ -97,20 +97,32 @@ function engine() {
   return ready;
 }
 
-export async function compareFaces(doc: HTMLImageElement, selfie: HTMLImageElement): Promise<FaceComparison> {
+/** `documentTurn` overrides the guess once the ID's text has shown which way is up. */
+export async function compareFaces(
+  doc: HTMLImageElement,
+  selfie: HTMLImageElement,
+  documentTurn?: number
+): Promise<FaceComparison> {
   const api = await engine();
   const options = new api.SsdMobilenetv1Options({ minConfidence: 0.45 });
 
-  // The detector will accept a sideways face, just less confidently, so try
-  // every turn and keep the surest rather than stopping at the first hit.
-  const find = async (img: HTMLImageElement) => {
-    let best = { rotation: 0, score: 0 };
-    for (const rotation of [0, 90, 180, 270]) {
-      const found = await api.detectSingleFace(drawRotated(img, rotation, 900), options);
-      // Prefer the photo as sent unless another turn is clearly better.
-      if (found && found.score > best.score + (best.score ? 0.03 : 0)) best = { rotation, score: found.score };
+  // The detector accepts sideways and upside-down faces, sometimes more
+  // confidently than upright ones, and a wrong turn makes one person look like
+  // two. So each turn is judged on confidence and on facial proportions.
+  const find = async (img: HTMLImageElement, knownTurn?: number) => {
+    let best = { rotation: 0, score: -1 };
+    for (const rotation of knownTurn === undefined ? [0, 90, 180, 270] : [knownTurn]) {
+      const found = await api.detectSingleFace(drawRotated(img, rotation, 900), options).withFaceLandmarks();
+      if (!found) continue;
+      const score = uprightScore(
+        found.detection.score,
+        centre(found.landmarks.getLeftEye()),
+        centre(found.landmarks.getRightEye()),
+        centre(found.landmarks.getMouth())
+      );
+      if (score > best.score) best = { rotation, score };
     }
-    if (!best.score) return null;
+    if (best.score < 0) return null;
 
     const canvas = drawRotated(img, best.rotation, 1600);
     const faces = await api.detectAllFaces(canvas, options).withFaceLandmarks().withFaceDescriptors();
@@ -122,7 +134,7 @@ export async function compareFaces(doc: HTMLImageElement, selfie: HTMLImageEleme
     return { rotation: best.rotation, count: sizeable, crop, descriptor: main.descriptor };
   };
 
-  const a = await find(doc);
+  const a = await find(doc, documentTurn);
   const b = await find(selfie);
 
   return {
