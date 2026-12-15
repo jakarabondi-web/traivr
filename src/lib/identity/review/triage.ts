@@ -19,6 +19,10 @@ export type Precheck = {
   sentAnyway: boolean;
   /** Live scans: were the head turns confirmed? Null for uploaded photos. */
   live: boolean | null;
+  /** Face scanned live, but the ID came from a photo or file. Absent on older checks. */
+  idUploaded?: boolean;
+  /** An ID card sent without its back. */
+  backMissing?: boolean;
 };
 
 export type Triage = "READY" | "LOOK" | "PROBLEM";
@@ -40,6 +44,8 @@ export function concerns(p: Precheck): string[] {
   if (p.selfieIssue) out.push(`Selfie ${p.selfieIssue}`);
   if (p.live === false) out.push("Head turns not confirmed");
   else if (p.live !== true) out.push("Photos uploaded, not scanned live");
+  if (p.idUploaded) out.push("ID photo uploaded, not scanned live");
+  if (p.backMissing) out.push("Back of ID not sent");
   if (p.sentAnyway && out.length === 0) out.push("Sent after a photo warning");
   return out;
 }

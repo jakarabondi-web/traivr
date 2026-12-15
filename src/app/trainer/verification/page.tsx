@@ -17,8 +17,8 @@ import { Badge } from "@/components/ui/badge";
 import {
   VerificationStarter,
   VerificationRefresher,
-  IdentityCapture,
 } from "@/components/trainer/verification-panel";
+import { LiveScan } from "@/components/trainer/identity-scan/live-scan";
 
 // Photo checks run in the submit action and just after it.
 export const maxDuration = 60;
@@ -152,10 +152,10 @@ export default async function VerificationPage() {
       {mocked && manualAvailable && record?.status !== "PENDING" && (record?.status !== "VERIFIED" || expired) ? (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">{automatedUnavailable ? "Scan your ID and face" : "Or scan your ID and face"}</CardTitle>
+            <CardTitle className="text-base">{automatedUnavailable ? "Verify your ID and face" : "Or verify your ID and face"}</CardTitle>
           </CardHeader>
           <CardContent className="pb-6">
-            <IdentityCapture
+            <LiveScan
               countries={ISSUING_COUNTRIES}
               code={selfieCode(session.user.id, priorAttempts)}
               turns={livenessTurns(session.user.id, priorAttempts)}

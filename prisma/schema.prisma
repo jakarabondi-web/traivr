@@ -569,6 +569,8 @@ model IdentityVerification {
   /// one exception to "decisions only, no images retained."
   documentAssetId String?
   selfieAssetId   String?
+  /// Back of an ID card, when it has one. Deleted with the others.
+  documentBackAssetId String?
 
   /// Keyed hash of country + ID number, entered by the reviewer. Lets one ID
   /// be spotted on two accounts without keeping the number itself.
@@ -587,7 +589,8 @@ model IdentityVerification {
   documentFaceAssetId String?
   selfieFaceAssetId   String?
 
-  /// "LIVE" (camera scan with head turns) or "UPLOAD" (chosen files).
+  /// "LIVE" (ID and face both scanned), "LIVE_FACE" (face scanned, ID from a
+  /// photo or file) or "UPLOAD" (both from photos).
   captureMethod    String?
   /// Frames from the head turns, in the order asked. Deleted with the photos.
   livenessAssetIds String[] @default([])

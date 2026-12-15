@@ -151,6 +151,7 @@ export type QuickCard = {
   documentFaceUrl: string;
   selfieFaceUrl: string;
   documentUrl: string;
+  documentBackUrl: string | null;
   selfieUrl: string;
   documentRotation: number;
 };
@@ -183,6 +184,7 @@ export async function nextQuickCard(holding: string[]): Promise<{ card: QuickCar
         documentFaceUrl: image(next.documentFaceAssetId),
         selfieFaceUrl: image(next.selfieFaceAssetId),
         documentUrl: image(next.documentAssetId),
+        documentBackUrl: next.documentBackAssetId ? image(next.documentBackAssetId) : null,
         selfieUrl: image(next.selfieAssetId),
         documentRotation: (next.precheck as Precheck | null)?.documentRotation ?? 0,
       },

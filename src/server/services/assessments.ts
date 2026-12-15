@@ -56,7 +56,11 @@ export async function startAttempt(params: { userId: string; assessmentId: strin
       where: { userId: params.userId, status: "PASSED", assessment: { stage: "SCREENER" } },
       select: { id: true },
     });
-    if (!passedScreener) {
+    // Only a quiz that can be taken may stand in the way. Without this, a
+    // database missing the quiz locks every applicant out for good.
+    const screenerExists =
+      passedScreener !== null || (await prisma.assessment.count({ where: { stage: "SCREENER", isActive: true } })) > 0;
+    if (!passedScreener && screenerExists) {
       throw new AssessmentError("Pass the screening quiz before starting the qualification exam.");
     }
   }
@@ -246,6 +250,11 @@ export async function listAssessmentsForUser(userId: string) {
     (t) => t.status === "PASSED" && assessments.find((a) => a.id === t.assessmentId)?.stage === "SCREENER"
   );
 
+  const screenerExists = assessments.some((a) => a.stage === "SCREENER");
+  // The quiz first, then their own field, then the general exam.
+  const rank = (a: (typeof relevant)[number]) => (a.stage === "SCREENER" ? 0 : a.domain === application?.domain ? 1 : 2);
+  relevant.sort((a, b) => rank(a) - rank(b));
+
   return relevant.map((a) => {
     const mine = attempts.filter((t) => t.assessmentId === a.id);
     const best = mine.find((t) => t.status === "PASSED") ?? mine[0] ?? null;
@@ -256,7 +265,7 @@ export async function listAssessmentsForUser(userId: string) {
       // The qualification exam can't be started until the screener is
       // passed — surfaced here so the UI can grey it out with a reason
       // instead of letting the trainee hit the server error.
-      locked: a.stage === "QUALIFICATION" && !screenerPassed,
+      locked: a.stage === "QUALIFICATION" && screenerExists && !screenerPassed,
     };
   });
 }

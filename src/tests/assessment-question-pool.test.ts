@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
 const assessmentFindUnique = vi.fn();
+const assessmentCount = vi.fn();
 const attemptFindFirst = vi.fn();
 const attemptFindUnique = vi.fn();
 const attemptCount = vi.fn();
@@ -12,7 +13,10 @@ const transaction = vi.fn();
 
 vi.mock("@/lib/db/prisma", () => ({
   prisma: {
-    assessment: { findUnique: (...a: unknown[]) => assessmentFindUnique(...a) },
+    assessment: {
+      findUnique: (...a: unknown[]) => assessmentFindUnique(...a),
+      count: (...a: unknown[]) => assessmentCount(...a),
+    },
     assessmentAttempt: {
       findFirst: (...a: unknown[]) => attemptFindFirst(...a),
       findUnique: (...a: unknown[]) => attemptFindUnique(...a),
@@ -42,6 +46,7 @@ const TWENTY_MCQ_ONE_WRITTEN = [
 
 beforeEach(() => {
   assessmentFindUnique.mockReset();
+  assessmentCount.mockReset().mockResolvedValue(1); // a screening quiz exists
   attemptFindFirst.mockReset().mockResolvedValue(null); // no in-progress attempt to resume
   attemptCount.mockReset().mockResolvedValue(0);
   attemptCreate.mockReset().mockImplementation(({ data }: { data: Record<string, unknown> }) =>
@@ -124,6 +129,20 @@ describe("assessment question pool is drawn, not served in full", () => {
     const { attempt } = await startAttempt({ userId: "user-1", assessmentId: "assess-1" });
 
     expect(attempt.selectedQuestionIds).toHaveLength(2);
+  });
+
+  it("lets the exam start when there is no screening quiz to take", async () => {
+    assessmentCount.mockResolvedValue(0);
+    assessmentFindUnique.mockResolvedValue({
+      id: "assess-1",
+      isActive: true,
+      stage: "QUALIFICATION",
+      maxAttempts: 3,
+      cooldownHours: 24,
+      questions: TWENTY_MCQ_ONE_WRITTEN,
+    });
+    const { attempt } = await startAttempt({ userId: "user-1", assessmentId: "assess-1" });
+    expect(attempt.id).toBe("attempt-1");
   });
 
   it("refuses to start a qualification attempt before the screener is passed", async () => {

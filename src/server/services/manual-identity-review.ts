@@ -188,7 +188,7 @@ export async function decideManualIdentity(params: {
     }
   }
 
-  const assetIds = [record.documentAssetId, record.selfieAssetId, record.documentFaceAssetId, record.selfieFaceAssetId, ...record.livenessAssetIds].filter((id): id is string => Boolean(id));
+  const assetIds = [record.documentAssetId, record.documentBackAssetId, record.selfieAssetId, record.documentFaceAssetId, record.selfieFaceAssetId, ...record.livenessAssetIds].filter((id): id is string => Boolean(id));
   const assets = assetIds.length ? await prisma.fileAsset.findMany({ where: { id: { in: assetIds } } }) : [];
 
   await prisma.$transaction(async (tx) => {
@@ -216,6 +216,7 @@ export async function decideManualIdentity(params: {
           : {}),
         documentAssetId: null,
         selfieAssetId: null,
+        documentBackAssetId: null,
         documentFaceAssetId: null,
         selfieFaceAssetId: null,
         livenessAssetIds: [],

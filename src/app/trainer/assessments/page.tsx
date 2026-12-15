@@ -23,7 +23,7 @@ export default async function AssessmentsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Qualification assessments"
-        description="Pass an assessment in your domain to unlock paid project work."
+        description="Start with the short screening quiz. Passing it unlocks the exam for your field. You only need to pass one exam."
       />
 
       {items.length === 0 ? (
@@ -69,7 +69,9 @@ export default async function AssessmentsPage() {
                   ) : null}
 
                   {passed ? (
-                    <p className="text-sm font-medium text-success">Passed — you&apos;re qualified for this domain.</p>
+                    <p className="text-sm font-medium text-success">
+                      {assessment.stage === "SCREENER" ? "Passed. Your exam is unlocked below." : "Passed — you’re qualified for this domain."}
+                    </p>
                   ) : underReview ? (
                     // The multiple-choice portion is auto-graded the moment you
                     // submit, but a written answer still needs a person to read
@@ -84,7 +86,7 @@ export default async function AssessmentsPage() {
                     </p>
                   ) : locked ? (
                     <p className="text-sm text-muted-foreground">
-                      Pass the screening quiz first to unlock this exam.
+                      Pass the screening quiz above to unlock this exam.
                     </p>
                   ) : (
                     <BeginAssessmentButton

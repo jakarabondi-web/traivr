@@ -24,7 +24,7 @@ type Load<T> = { state: "working" } | { state: "done"; value: T } | { state: "fa
 type TextResult = { name: NameMatch; missing: string[]; readable: boolean; numberSeen?: boolean };
 type DeskFaces = Omit<FaceComparison, "documentQuality" | "selfieQuality"> & { documentIssue: string | null; selfieIssue: string | null };
 type Tone = "good" | "warn" | "bad" | "info" | "working";
-type View = "faces" | "document" | "selfie";
+type View = "faces" | "document" | "back" | "selfie";
 
 function qualityProblem(q: PhotoQuality): string | null {
   if (q.blurry) return "looks blurry";
@@ -64,6 +64,9 @@ export function ReviewDesk(props: {
   name: string;
   code: string;
   documentUrl: string | null;
+  documentBackUrl: string | null;
+  /** Kind of ID they said it is. */
+  documentName: string | null;
   selfieUrl: string | null;
   /** Head-turn frames from a live scan. Empty when photos were uploaded. */
   turnFrames: Array<{ url: string; turn: "left" | "right" }>;
@@ -107,6 +110,7 @@ export function ReviewDesk(props: {
   const textReady = useRef(text.state === "done");
   const [view, setView] = useState<View>(prepared && !(prepared.documentFaceUrl && prepared.selfieFaceUrl) ? "document" : "faces");
   /** Which way up the ID is, once its text has been read. */
+  const [backPhoto, setBackPhoto] = useState<Load<HTMLImageElement>>({ state: "working" });
   const [upright, setUpright] = useState<number | null>(null);
 
   // Left blank on purpose: where someone lives is often not who issued their
@@ -219,6 +223,19 @@ export function ReviewDesk(props: {
     };
   }, [documentUrl, selfieUrl, name]);
 
+  const { documentBackUrl } = props;
+  useEffect(() => {
+    if (!documentBackUrl) return;
+    let live = true;
+    loadPhoto(documentBackUrl).then(
+      (value) => live && setBackPhoto({ state: "done", value }),
+      () => live && setBackPhoto({ state: "failed" })
+    );
+    return () => {
+      live = false;
+    };
+  }, [documentBackUrl]);
+
   const numberKey = `${country}:${number}`;
   const numberReady = country !== "" && number.replace(/[^A-Za-z0-9]/g, "").length >= 5;
   useEffect(() => {
@@ -283,10 +300,10 @@ export function ReviewDesk(props: {
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="space-y-5">
         <Card>
-          <CardHeader><CardTitle className="text-base">Compare</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base">Compare{props.documentName ? ` · ${props.documentName}` : ""}</CardTitle></CardHeader>
           <CardContent className="space-y-4 pb-6">
-            <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
-              {([["faces", "Faces"], ["document", "ID"], ["selfie", "Selfie"]] as Array<[View, string]>).map(([key, label]) => (
+            <div className="grid auto-cols-fr grid-flow-col gap-1 rounded-lg bg-muted p-1">
+              {([["faces", "Faces"], ["document", documentBackUrl ? "ID front" : "ID"], ...(documentBackUrl ? [["back", "ID back"]] : []), ["selfie", "Selfie"]] as Array<[View, string]>).map(([key, label]) => (
                 <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}
                   className={`min-h-10 rounded-md text-sm font-medium ${view === key ? "bg-surface shadow-sm" : "text-muted-foreground"}`}>
                   {label}
@@ -314,6 +331,10 @@ export function ReviewDesk(props: {
                 ) : null}
                 {view === "document" ? (
                   <PhotoViewer key={`d${turn}`} photo={photos.value.doc} label="ID photo" startRotation={turn} />
+                ) : null}
+                {view === "back" ? (
+                  backPhoto.state === "done" ? <PhotoViewer photo={backPhoto.value} label="Back of the ID" />
+                  : <p className="text-sm text-muted-foreground">{backPhoto.state === "failed" ? "The back photo couldn't be loaded. Refresh to try again." : "Loading photo…"}</p>
                 ) : null}
                 {view === "selfie" ? (
                   <div className="space-y-3">
@@ -347,6 +368,8 @@ export function ReviewDesk(props: {
               {prepared?.precheck.live === false ? <Finding tone="warn" title="The head turns weren't confirmed" detail="Check the face-scan photos in the Selfie tab." /> : null}
               {!live ? <Finding tone="info" title="Photos were uploaded, not scanned live" detail="Take extra care with the code on the paper." /> : null}
 
+              {prepared?.precheck.idUploaded ? <Finding tone="info" title="The ID photo was uploaded, not scanned live" detail="Look for signs of editing or a photo of a screen." /> : null}
+              {prepared?.precheck.backMissing ? <Finding tone="info" title="The back of the ID wasn't sent" detail="They said it has none. Reject and ask for it if it should have one." /> : null}
               {text.state === "working" ? <Finding tone="working" title="Reading the ID…" /> : null}
               {text.state === "failed" || (text.state === "done" && !text.value.readable) ? (
                 <Finding tone="info" title="The ID text couldn't be read" detail="Check the name and number by eye." />
@@ -439,7 +462,7 @@ export function ReviewDesk(props: {
               {missing.length > 0 ? <p className="text-xs text-muted-foreground">Before approving: {missing.join(", ")}.</p> : null}
             </div>
           )}
-          <p className="text-xs text-muted-foreground">Both photos are deleted once you decide.</p>
+          <p className="text-xs text-muted-foreground">All photos are deleted once you decide.</p>
         </CardContent>
       </Card>
     </div>

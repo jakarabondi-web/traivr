@@ -123,7 +123,9 @@ export async function runPrecheck(
     ),
     noExpiry: details?.expires === null,
     sentAnyway: given?.sentAnyway ?? false,
-    live: record.captureMethod === "LIVE" ? (faces?.turnsConfirmed ?? false) : null,
+    live: record.livenessAssetIds.length > 0 ? (faces?.turnsConfirmed ?? false) : null,
+    idUploaded: record.captureMethod === "LIVE_FACE",
+    backMissing: record.documentType !== null && record.documentType !== "PASSPORT" && !record.documentBackAssetId,
   };
 
   const reused = record.documentNumberHash

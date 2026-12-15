@@ -9,6 +9,12 @@ export function useCamera(facing: "environment" | "user") {
   const video = useRef<HTMLVideoElement>(null);
   const [ready, setReady] = useState(false);
   const [problem, setProblem] = useState<CameraProblem | null>(null);
+  /** The phone's flashlight: null when this camera has none we can switch. */
+  const [torch, setTorch] = useState<boolean | null>(null);
+  const track = useRef<MediaStreamTrack | null>(null);
+  /** Cameras that make sense here; more than one means there's something to switch to. */
+  const [cameras, setCameras] = useState<string[]>([]);
+  const [chosen, setChosen] = useState<string | null>(null);
 
   useEffect(() => {
     let stream: MediaStream | null = null;
@@ -18,12 +24,23 @@ export function useCamera(facing: "environment" | "user") {
         if (!navigator.mediaDevices?.getUserMedia) throw new DOMException("", "NotFoundError");
         stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
-          video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+          video: { ...(chosen ? { deviceId: { exact: chosen } } : { facingMode: { ideal: facing } }), width: { ideal: 1920 }, height: { ideal: 1080 } },
         });
         if (!live || !video.current) return stream.getTracks().forEach((t) => t.stop());
         video.current.srcObject = stream;
+        track.current = stream.getVideoTracks()[0] ?? null;
         await video.current.play();
-        if (live) setReady(true);
+        // Asked after playing starts: some phones only report the light then.
+        const can = track.current?.getCapabilities?.() as { torch?: boolean } | undefined;
+        if (live) {
+          setTorch(can?.torch ? false : null);
+          setReady(true);
+        }
+        // Names are only given once the camera is allowed.
+        const all = (await navigator.mediaDevices.enumerateDevices?.().catch(() => []))?.filter((d) => d.kind === "videoinput" && d.deviceId) ?? [];
+        const wrongWay = facing === "environment" ? /front|user/i : /back|rear|environment/i;
+        const usable = all.filter((d) => !wrongWay.test(d.label));
+        if (live) setCameras(usable.map((d) => d.deviceId));
       } catch (err) {
         if (!live) return;
         const name = err instanceof DOMException ? err.name : "";
@@ -32,11 +49,31 @@ export function useCamera(facing: "environment" | "user") {
     })();
     return () => {
       live = false;
+      // Stopping the camera also turns the flashlight off.
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [facing]);
+  }, [facing, chosen]);
 
-  return { video, ready, problem };
+  async function switchTorch(on: boolean) {
+    try {
+      await track.current?.applyConstraints({ advanced: [{ torch: on } as MediaTrackConstraintSet] });
+      setTorch(on);
+    } catch {
+      // It said it had a light but wouldn't switch it; stop offering one.
+      setTorch(null);
+    }
+  }
+
+  function nextCamera() {
+    const now = track.current?.getSettings?.().deviceId ?? chosen;
+    const next = cameras[(cameras.findIndex((id) => id === now) + 1) % cameras.length];
+    if (!next) return;
+    setReady(false);
+    setTorch(null);
+    setChosen(next);
+  }
+
+  return { video, ready, problem, torch, switchTorch, nextCamera: cameras.length > 1 ? nextCamera : null };
 }
 
 export type Rect = { x: number; y: number; w: number; h: number };

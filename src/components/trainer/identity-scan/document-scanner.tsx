@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Camera } from "lucide-react";
+import { Flashlight, FlashlightOff, SwitchCamera } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
 import { cardSides, glare, movement } from "@/lib/identity/review/camera-guides";
 import { photoQuality } from "@/lib/identity/review/face-score";
 import { cn } from "@/lib/utils/cn";
@@ -15,18 +14,21 @@ const HOLD_MS = 900;
 /** Camera view with a card-shaped frame. Takes the photo by itself once the ID is in place, sharp and still. */
 export function DocumentScanner({
   passport,
+  back = false,
   onPhoto,
   onProblem,
 }: {
   passport: boolean;
+  /** Scanning the side without the photo. */
+  back?: boolean;
   onPhoto: (photo: File) => void;
   onProblem: (p: CameraProblem) => void;
 }) {
-  const { video, ready, problem } = useCamera("environment");
+  const { video, ready, problem, torch, switchTorch, nextCamera } = useCamera("environment");
+  const [dark, setDark] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
   const [hint, setHint] = useState("Starting the camera…");
   const [progress, setProgress] = useState(0);
-  const [manual, setManual] = useState(false);
   const [flash, setFlash] = useState(false);
   const taken = useRef(false);
   const done = useRef(onPhoto);
@@ -59,7 +61,6 @@ export function DocumentScanner({
     if (!ready) return;
     let last: Uint8ClampedArray | null = null;
     let steadySince = 0;
-    const offer = setTimeout(() => setManual(true), 5000);
     const stop = loop(async () => {
       if (taken.current || !video.current || !frame.current) return;
       const small = grab(video.current, region(), 320);
@@ -70,10 +71,11 @@ export function DocumentScanner({
       const q = photoQuality(grey, small.width, small.height);
       const now = performance.now();
 
+      setDark(q.dark);
       const wait = q.dark
-        ? "Find more light"
+        ? "Too dark"
         : sides < 3
-          ? "Fit your ID inside the frame"
+          ? back ? "Fit the back inside the frame" : "Fit your ID inside the frame"
           : glare(grey) > 0.06
             ? "Tilt it slightly to lose the glare"
             : q.blurry
@@ -92,7 +94,6 @@ export function DocumentScanner({
       if (now - steadySince >= HOLD_MS) await take();
     }, 120);
     return () => {
-      clearTimeout(offer);
       stop();
     };
     // `region` and `take` only read refs.
@@ -108,7 +109,7 @@ export function DocumentScanner({
           ref={frame}
           className={cn(
             // Centred with margins, not a transform: the capture reads its offsets.
-            "absolute inset-0 m-auto w-[84%] rounded-xl sm:w-[70%]",
+            "absolute inset-x-0 bottom-28 top-0 m-auto w-[84%] rounded-xl sm:w-[70%]",
             passport ? "aspect-[1.42]" : "aspect-[1.586]"
           )}
         >
@@ -118,18 +119,49 @@ export function DocumentScanner({
           ))}
           <span className={cn("scan-beam absolute inset-x-2 h-16", locked ? "text-emerald-400" : "text-sky-400")} aria-hidden />
         </div>
+        {torch !== null ? (
+          <button
+            type="button"
+            aria-pressed={torch}
+            onClick={() => void switchTorch(!torch)}
+            className={cn(
+              "absolute right-3 top-3 flex min-h-12 items-center gap-2 rounded-full px-4 text-sm font-semibold",
+              torch ? "bg-amber-300 text-black" : "bg-black/70 text-white",
+              dark && !torch && "animate-pulse ring-4 ring-amber-300"
+            )}
+          >
+            {torch ? <Flashlight className="size-5" /> : <FlashlightOff className="size-5" />}
+            {torch ? "Light on" : "Turn on light"}
+          </button>
+        ) : null}
+        {nextCamera ? (
+          <button type="button" aria-label="Switch camera" onClick={nextCamera} className="absolute left-3 top-3 flex size-12 items-center justify-center rounded-full bg-black/70 text-white">
+            <SwitchCamera className="size-5" />
+          </button>
+        ) : null}
         <div className="absolute inset-x-0 bottom-0 space-y-2 p-4 text-center">
           <p role="status" className="mx-auto w-fit rounded-full bg-black/70 px-4 py-2 text-base font-semibold text-white">{hint}</p>
           <div className="mx-auto h-1.5 w-40 overflow-hidden rounded-full bg-white/25">
             <div className="h-full rounded-full bg-emerald-400 transition-[width] duration-100" style={{ width: `${progress * 100}%` }} />
           </div>
+          <button
+            type="button"
+            aria-label="Take the photo now"
+            disabled={!ready}
+            onClick={() => void take()}
+            className="mx-auto block size-16 rounded-full border-4 border-white bg-white/30 p-1 transition active:scale-95 disabled:opacity-40"
+          >
+            <span className="block size-full rounded-full bg-white" />
+          </button>
         </div>
         <div className={cn("pointer-events-none absolute inset-0 bg-white transition-opacity duration-200", flash ? "opacity-70" : "opacity-0")} />
       </div>
-      {manual ? (
-        <Button type="button" variant="outline" className="w-full" onClick={() => void take()}>
-          <Camera className="size-4" /> Take the photo myself
-        </Button>
+      {dark && torch !== true ? (
+        <p role="status" className="rounded-lg bg-warning/10 p-3 text-sm">
+          {torch === false
+            ? "It's dark here. Tap “Turn on light” at the top of the camera."
+            : "It's too dark to read your ID. Tap “Take a photo” below to use your phone's camera with its flash, or move near a lamp."}
+        </p>
       ) : null}
     </div>
   );

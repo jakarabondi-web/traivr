@@ -14,7 +14,7 @@ const removePrivateFile = vi.fn();
 const db = {
   identityVerification: { findUnique, findMany, updateMany },
   fileAsset: {
-    findMany: async () => [{ id: "d", bucket: "database", key: "kd" }, { id: "s", bucket: "database", key: "ks" }],
+    findMany: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id, bucket: "database", key: `k${id}` })),
     deleteMany: assetDelete,
   },
   riskFlag: { create: flagCreate, findFirst: flagFind },
@@ -33,7 +33,7 @@ const base = {
 
 beforeEach(() => {
   for (const m of [findUnique, findMany, updateMany, flagCreate, flagFind, assetDelete, auditCreate, removePrivateFile]) m.mockReset();
-  findUnique.mockResolvedValue({ provider: "manual", status: "PENDING", documentAssetId: "d", selfieAssetId: "s", livenessAssetIds: [], submittedAt: new Date() });
+  findUnique.mockResolvedValue({ provider: "manual", status: "PENDING", documentAssetId: "d", documentBackAssetId: "b", selfieAssetId: "s", livenessAssetIds: [], submittedAt: new Date() });
   findMany.mockResolvedValue([]);
   updateMany.mockResolvedValue({ count: 1 });
   flagFind.mockResolvedValue(null);
@@ -43,12 +43,12 @@ beforeEach(() => {
 const saved = () => updateMany.mock.calls[0]![0].data as Record<string, unknown>;
 
 describe("decideManualIdentity", () => {
-  it("approves, keeps only a hash of the number, and deletes both photos", async () => {
+  it("approves, keeps only a hash of the number, and deletes every photo", async () => {
     await decideManualIdentity(base);
-    expect(saved()).toMatchObject({ status: "VERIFIED", documentAssetId: null, selfieAssetId: null });
+    expect(saved()).toMatchObject({ status: "VERIFIED", documentAssetId: null, selfieAssetId: null, documentBackAssetId: null });
     expect(JSON.stringify(saved())).not.toContain("23456789");
     expect(JSON.stringify(auditCreate.mock.calls)).not.toContain("23456789");
-    expect(removePrivateFile).toHaveBeenCalledTimes(2);
+    expect(removePrivateFile.mock.calls.map(([f]) => f.key).sort()).toEqual(["kb", "kd", "ks"]);
   });
 
   it("refuses an expired ID", async () => {

@@ -44,7 +44,7 @@ export function DocumentReading({ photoUrl, result }: { photoUrl: string; result
               animationDelay: `${i * 350}ms`,
             }}
           >
-            <span className={cn("absolute whitespace-nowrap rounded bg-emerald-400 px-1.5 text-[11px] font-semibold leading-4 text-black", b.x + b.w > 0.8 ? "bottom-full right-0 mb-0.5" : "left-full top-1/2 ml-1.5 -translate-y-1/2")}>{LABEL[b.field]}</span>
+            <span className={cn("absolute whitespace-nowrap rounded bg-emerald-400 px-1.5 text-[11px] font-semibold leading-4 text-black", b.x + b.w > 0.7 ? "bottom-full right-0 mb-0.5" : "left-full top-1/2 ml-1.5 -translate-y-1/2")}>{LABEL[b.field]}</span>
           </span>
         ))
       ) : (

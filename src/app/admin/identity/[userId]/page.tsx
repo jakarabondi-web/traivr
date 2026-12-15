@@ -13,6 +13,7 @@ import { livenessTurns } from "@/lib/identity/review/liveness";
 import type { Precheck } from "@/lib/identity/review/triage";
 import { selfieCode } from "@/lib/identity/selfie-code";
 import { can } from "@/lib/permissions/can";
+import { identityDocumentName } from "@/lib/identity/review/documents";
 import { openDetails } from "@/server/services/identity-precheck";
 import { pendingManualReviews } from "@/server/services/manual-identity-review";
 
@@ -47,6 +48,8 @@ export default async function IdentityReviewPage({ params }: { params: Promise<{
         name={`${record.user.firstName} ${record.user.lastName}`}
         code={selfieCode(userId, record.attempts - 1)}
         documentUrl={record.documentAssetId ? `/api/admin/identity-image/${record.documentAssetId}` : null}
+        documentBackUrl={record.documentBackAssetId ? `/api/admin/identity-image/${record.documentBackAssetId}` : null}
+        documentName={identityDocumentName(record.documentType)}
         selfieUrl={record.selfieAssetId ? `/api/admin/identity-image/${record.selfieAssetId}` : null}
         turnFrames={record.livenessAssetIds.map((id, i) => ({
           url: `/api/admin/identity-image/${id}`,

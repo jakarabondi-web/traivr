@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, Sun, SwitchCamera } from "lucide-react";
 
 import { faceHint, headYaw, TURNED_YAW, type FaceHint } from "@/lib/identity/review/camera-guides";
 import { photoQuality } from "@/lib/identity/review/face-score";
@@ -17,7 +17,7 @@ const HINTS: Record<Exclude<FaceHint, "ok">, string> = {
   back: "Move back a little",
   centre: "Centre your face in the oval",
   straight: "Look straight at the camera",
-  dark: "Find more light",
+  dark: "Hold the phone closer, or find more light",
 };
 const HOLD_MS = 800;
 /** Outline, brows, nose, eyes and mouth of the 68 tracked points. */
@@ -28,11 +28,14 @@ export type FaceScan = { front: File; turns: File[] };
 
 /** Follows the face live, takes a straight photo, then asks for head turns in the order the server chose. */
 export function FaceScanner({ turns, onDone, onProblem }: { turns: Turn[]; onDone: (scan: FaceScan) => void; onProblem: (p: CameraProblem) => void }) {
-  const { video, ready, problem } = useCamera("user");
+  const { video, ready, problem, nextCamera } = useCamera("user");
   const overlay = useRef<HTMLCanvasElement>(null);
   const [hint, setHint] = useState("Starting the camera…");
   const [step, setStep] = useState(0);
   const [hold, setHold] = useState(0);
+  // Front cameras have no flashlight, so the screen itself lights the face.
+  const [glow, setGlow] = useState(false);
+  const glowChosen = useRef(false);
   const finish = useRef(onDone);
 
   useEffect(() => {
@@ -48,6 +51,7 @@ export function FaceScanner({ turns, onDone, onProblem }: { turns: Turn[]; onDon
     let since = 0;
     let lostAt = 0;
     let ahead = 0;
+    let darkSince = 0;
     let front: File | null = null;
     let frames: File[] = [];
     let over = false;
@@ -84,6 +88,15 @@ export function FaceScanner({ turns, onDone, onProblem }: { turns: Turn[]; onDon
         brightness: grey.reduce((s, x) => s + x, 0) / grey.length,
       };
       const now = performance.now();
+
+      // Comes on by itself in the dark, unless they have already chosen.
+      if (look.brightness < 60 && !glowChosen.current) {
+        darkSince ||= now;
+        if (now - darkSince > 700) {
+          glowChosen.current = true;
+          setGlow(true);
+        }
+      } else darkSince = 0;
 
       // Losing the face midway could mean someone else stepped in: start again.
       if (at > 0 && look.faces !== 1) {
@@ -155,8 +168,8 @@ export function FaceScanner({ turns, onDone, onProblem }: { turns: Turn[]; onDon
             <ellipse cx="150" cy="178" rx="98" ry="130" fill="black" />
           </mask>
         </defs>
-        <rect x="-300" y="-400" width="900" height="1200" fill="rgba(4,10,24,0.62)" mask="url(#face-oval)" />
-        <ellipse cx="150" cy="178" rx="103" ry="135" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="5" />
+        <rect x="-300" y="-400" width="900" height="1200" fill={glow ? "#ffffff" : "rgba(4,10,24,0.62)"} mask="url(#face-oval)" />
+        <ellipse cx="150" cy="178" rx="103" ry="135" fill="none" stroke={glow ? "rgba(4,10,24,0.15)" : "rgba(255,255,255,0.3)"} strokeWidth="5" />
         {/* Starts at the top of the oval and fills clockwise. */}
         <path
           d="M150 43 A103 135 0 1 1 149.9 43" fill="none" strokeWidth="7" strokeLinecap="round" pathLength={1}
@@ -166,6 +179,22 @@ export function FaceScanner({ turns, onDone, onProblem }: { turns: Turn[]; onDon
           className="transition-[stroke-dasharray] duration-150"
         />
       </svg>
+      <button
+        type="button"
+        aria-pressed={glow}
+        onClick={() => {
+          glowChosen.current = true;
+          setGlow((g) => !g);
+        }}
+        className={cn("absolute right-3 top-3 flex min-h-12 items-center gap-2 rounded-full px-4 text-sm font-semibold", glow ? "bg-amber-300 text-black" : "bg-black/70 text-white")}
+      >
+        <Sun className="size-5" /> {glow ? "Light on" : "Screen light"}
+      </button>
+      {nextCamera ? (
+        <button type="button" aria-label="Switch camera" onClick={nextCamera} className="absolute left-3 top-3 flex size-12 items-center justify-center rounded-full bg-black/70 text-white">
+          <SwitchCamera className="size-5" />
+        </button>
+      ) : null}
       {turning ? (
         // The picture is mirrored, so their left is also the left of the screen.
         <span className={cn("absolute top-[42%] flex size-14 animate-pulse items-center justify-center rounded-full bg-sky-500 text-white", turning === "left" ? "left-3" : "right-3")} aria-hidden>
@@ -176,7 +205,7 @@ export function FaceScanner({ turns, onDone, onProblem }: { turns: Turn[]; onDon
         <p role="status" className="mx-auto w-fit rounded-full bg-black/70 px-4 py-2 text-base font-semibold text-white">{hint}</p>
         <div className="flex justify-center gap-1.5" aria-label={`Step ${Math.min(step + 1, total)} of ${total}`}>
           {Array.from({ length: total }, (_, i) => (
-            <span key={i} className={cn("h-1.5 w-8 rounded-full", i < step ? "bg-emerald-400" : i === step ? "bg-sky-400" : "bg-white/30")} />
+            <span key={i} className={cn("h-1.5 w-8 rounded-full", i < step ? "bg-emerald-400" : i === step ? "bg-sky-400" : glow ? "bg-black/15" : "bg-white/30")} />
           ))}
         </div>
       </div>

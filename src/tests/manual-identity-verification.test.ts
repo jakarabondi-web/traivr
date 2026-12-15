@@ -81,6 +81,9 @@ const baseParams = {
   details: { country: "KE", number: "23456789", expires: null },
   sendAnyway: false,
   turnFiles: [],
+  documentBackFile: null,
+  documentType: "NATIONAL_ID",
+  documentScanned: false,
 };
 
 const clear = { blurry: false, dark: false, bright: false };
@@ -228,6 +231,20 @@ describe("photo check before accepting", () => {
     await expect(
       submitManualVerification({ ...baseParams, ...files(), turnFiles: [makeFile("a.jpg", "image/jpeg", 900)] })
     ).rejects.toThrow(/didn't finish/);
+  });
+
+  it("keeps the back of the ID, and records how each part was captured", async () => {
+    const turnFiles = [makeFile("a.jpg", "image/jpeg", 900), makeFile("b.jpg", "image/jpeg", 900)];
+    const saved = () => identityVerificationUpsert.mock.calls.at(-1)![0].create;
+    await submitManualVerification({ ...baseParams, ...files(), turnFiles, documentScanned: true, documentBackFile: makeFile("back.jpg", "image/jpeg", 900) });
+    expect(uploadPrivateFile).toHaveBeenCalledTimes(5);
+    expect(saved()).toMatchObject({ captureMethod: "LIVE", documentType: "NATIONAL_ID" });
+    expect(saved().documentBackAssetId).toBeTruthy();
+    await submitManualVerification({ ...baseParams, ...files(), turnFiles });
+    expect(saved()).toMatchObject({ captureMethod: "LIVE_FACE", documentBackAssetId: null });
+    // Claiming a scanned ID doesn't count without the face scan.
+    await submitManualVerification({ ...baseParams, ...files(), documentScanned: true });
+    expect(saved().captureMethod).toBe("UPLOAD");
   });
 
   it("stores the ID number only encrypted or hashed", async () => {

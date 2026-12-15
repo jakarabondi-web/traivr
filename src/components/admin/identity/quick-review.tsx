@@ -16,7 +16,7 @@ import { loadPhoto } from "@/lib/identity/review/compare-faces";
 import { REJECTION_REASONS } from "@/lib/identity/review/reasons";
 import { decideQuick, leaveReviews, nextQuickCard, setAside, type QuickCard } from "@/server/actions/identity-review";
 
-type Ready = { card: QuickCard; doc: HTMLImageElement; selfie: HTMLImageElement; faces: [string, string]; turns: QuickCard["turnFrames"] };
+type Ready = { card: QuickCard; doc: HTMLImageElement; selfie: HTMLImageElement; back: HTMLImageElement | null; faces: [string, string]; turns: QuickCard["turnFrames"] };
 
 /** Fetched once and kept in memory: these images are never cached, so a second request would download them again. */
 async function loadPrivate(url: string): Promise<HTMLImageElement> {
@@ -26,7 +26,7 @@ async function loadPrivate(url: string): Promise<HTMLImageElement> {
 }
 
 function forget(r: Ready) {
-  for (const url of [r.doc.src, r.selfie.src, ...r.faces, ...r.turns.map((t) => t.url)]) URL.revokeObjectURL(url);
+  for (const url of [r.doc.src, ...(r.back ? [r.back.src] : []), r.selfie.src, ...r.faces, ...r.turns.map((t) => t.url)]) URL.revokeObjectURL(url);
 }
 
 /** Nobody can compare two faces faster than this; it also stops a double tap approving the next person. */
@@ -35,14 +35,15 @@ const MIN_LOOK_MS = 1500;
 async function prepare(holding: string[]): Promise<{ next: Ready | null; remaining: number }> {
   const { card, remaining } = await nextQuickCard(holding);
   if (!card) return { next: null, remaining };
-  const [doc, selfie, a, b] = await Promise.all([
+  const [doc, selfie, a, b, back] = await Promise.all([
     loadPrivate(card.documentUrl),
     loadPrivate(card.selfieUrl),
     loadPrivate(card.documentFaceUrl),
     loadPrivate(card.selfieFaceUrl),
+    card.documentBackUrl ? loadPrivate(card.documentBackUrl) : null,
   ]);
   const turns = await Promise.all(card.turnFrames.map(async (t) => ({ ...t, url: (await loadPrivate(t.url)).src })));
-  return { next: { card, doc, selfie, faces: [a.src, b.src], turns }, remaining };
+  return { next: { card, doc, selfie, back, faces: [a.src, b.src], turns }, remaining };
 }
 
 /**
@@ -183,7 +184,7 @@ export function QuickReview() {
         </div>
 
         <div className="grid grid-cols-2 gap-2">
-          <PhotoButton label="ID" onClick={() => setZoomed("document")}><Still photo={doc} rotation={card.documentRotation} label="ID photo" /></PhotoButton>
+          <PhotoButton label={current.back ? "ID front and back" : "ID"} onClick={() => setZoomed("document")}><Still photo={doc} rotation={card.documentRotation} label="ID photo" /></PhotoButton>
           <PhotoButton label="Live scan" onClick={() => setZoomed("selfie")}>
             <span className="grid aspect-[4/3] grid-cols-2 gap-1 overflow-hidden rounded-md border border-border bg-muted">
               {current.turns.map((t) => <img key={t.url} src={t.url} alt={`Head turned to their ${t.turn}`} className="size-full object-cover" />)}
@@ -232,7 +233,7 @@ export function QuickReview() {
       <Dialog open={zoomed !== null} onOpenChange={(open) => !open && setZoomed(null)}>
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader><DialogTitle>{zoomed === "selfie" ? "Live face scan" : `ID of ${card.name}`}</DialogTitle></DialogHeader>
-          {zoomed === "document" ? <PhotoViewer photo={doc} label="ID photo" startRotation={card.documentRotation} /> : null}
+          {zoomed === "document" ? <div className="space-y-3"><PhotoViewer photo={doc} label="ID photo" startRotation={card.documentRotation} />{current.back ? <PhotoViewer photo={current.back} label="Back of the ID" /> : null}</div> : null}
           {zoomed === "selfie" ? <div className="space-y-3"><TurnFrames frames={current.turns} /><PhotoViewer photo={selfie} label="Selfie" /></div> : null}
         </DialogContent>
       </Dialog>

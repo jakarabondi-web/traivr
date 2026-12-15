@@ -10,6 +10,7 @@ import { prisma } from "@/lib/db/prisma";
 import { sendEmail } from "@/lib/email/client";
 import { identityWaitingEmail } from "@/emails/identity";
 import { ISSUING_COUNTRY_CODES } from "@/lib/identity/review/countries";
+import { IDENTITY_DOCUMENTS } from "@/lib/identity/review/documents";
 import { normaliseDocumentNumber } from "@/lib/identity/review/document-hash";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import { clientIpFromHeaders } from "@/lib/security/geolocation";
@@ -49,6 +50,8 @@ export async function submitManualVerificationAction(
 
   const documentFile = formData.get("document");
   const selfieFile = formData.get("selfie");
+  const backFile = formData.get("documentBack");
+  const kind = IDENTITY_DOCUMENTS.find(([key]) => key === formData.get("documentType"))?.[0] ?? null;
   const consented = formData.get("consent") === "true";
 
   if (!(documentFile instanceof File) || documentFile.size === 0) {
@@ -83,6 +86,9 @@ export async function submitManualVerificationAction(
       email: session.user.email!,
       documentFile,
       selfieFile,
+      documentBackFile: backFile instanceof File && backFile.size > 0 && kind !== "PASSPORT" ? backFile : null,
+      documentType: kind,
+      documentScanned: formData.get("documentScanned") === "true",
       turnFiles: formData.getAll("turn").filter((f): f is File => f instanceof File && f.size > 0).slice(0, 4),
       details: {
         country: parsed.data.country,

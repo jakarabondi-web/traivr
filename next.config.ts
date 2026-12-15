@@ -68,7 +68,7 @@ const nextConfig: NextConfig = {
     "/trainer/verification": identityEngineFiles,
     "/admin/identity": identityEngineFiles,
   },
-  // Two ID photos, shrunk in the browser first. Vercel itself refuses
+  // The ID photos and face scan, shrunk in the browser first. Vercel itself refuses
   // anything over 4.5MB, so a higher number here would not help.
   experimental: { serverActions: { bodySizeLimit: "4mb" } },
   async headers() {

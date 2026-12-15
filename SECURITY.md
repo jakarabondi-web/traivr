@@ -69,9 +69,11 @@ BIPA scope for as long as the images exist. Two things bound that exposure:
   see the function's doc comment in
   `src/server/services/identity-verification.ts`.
 - **Trainers are told this in plain language before uploading** —
-  `ManualVerificationUpload` (`src/components/trainer/verification-panel.tsx`)
-  states images are stored only until reviewed, then deleted, and that
-  there's no automated liveness check.
+  `LiveScan` (`src/components/trainer/identity-scan/live-scan.tsx`) states
+  images are stored encrypted only until reviewed, then deleted.
+- **Scanning is preferred, never forced.** Each step also takes a photo or a
+  file (PDFs become a picture in the browser; only the picture is sent). An
+  uploaded ID or selfie always goes to "Look closer", never the quick queue.
 
 - **Face comparison runs on our own server** (`src/server/services/identity-engine.ts`)
   when a trainer submits, with the reviewer's browser as a fallback

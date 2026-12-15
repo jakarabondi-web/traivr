@@ -54,6 +54,10 @@ export async function submitManualVerification(params: {
   email: string;
   documentFile: File;
   selfieFile: File;
+  documentBackFile: File | null;
+  documentType: string | null;
+  /** Their browser says the ID came from the live scanner. Only ever used to ask for more care, never less. */
+  documentScanned: boolean;
   /** Head-turn frames from a live scan, in the order asked. Empty for uploads. */
   turnFiles: File[];
   details: SubmittedDetails;
@@ -86,6 +90,7 @@ export async function submitManualVerification(params: {
 
   validateImage("ID photo", params.documentFile);
   validateImage("Selfie", params.selfieFile);
+  if (params.documentBackFile) validateImage("Back of the ID", params.documentBackFile);
 
   const [documentBuffer, selfieBuffer] = await Promise.all([
     params.documentFile.arrayBuffer().then((b) => Buffer.from(b)),
@@ -101,6 +106,8 @@ export async function submitManualVerification(params: {
 
   assertImageBytes("ID photo", documentBuffer);
   assertImageBytes("Selfie", selfieBuffer);
+  const backBuffer = params.documentBackFile ? Buffer.from(await params.documentBackFile.arrayBuffer()) : null;
+  if (backBuffer) assertImageBytes("Back of the ID", backBuffer);
 
   // Look at the photos before accepting them, so a bad one is fixed now rather
   // than after a reviewer's wait. If the check itself breaks, accept them: a
@@ -120,16 +127,18 @@ export async function submitManualVerification(params: {
   const documentKey = `identity-verification/${params.userId}/${stamp}-document`;
   const selfieKey = `identity-verification/${params.userId}/${stamp}-selfie`;
 
+  const backKey = backBuffer ? `identity-verification/${params.userId}/${stamp}-back` : null;
   const turnKeys = turnBuffers.map((_, i) => `identity-verification/${params.userId}/${stamp}-turn${i}`);
 
   const bucket = currentBucket();
   const discard = () =>
-    Promise.all([documentKey, selfieKey, ...turnKeys].map((k) => removePrivateFile({ bucket, key: k }).catch(() => {})));
+    Promise.all([documentKey, selfieKey, ...(backKey ? [backKey] : []), ...turnKeys].map((k) => removePrivateFile({ bucket, key: k }).catch(() => {})));
 
   try {
     await Promise.all([
       storePrivateFile({ key: documentKey, body: documentBuffer, contentType: params.documentFile.type }),
       storePrivateFile({ key: selfieKey, body: selfieBuffer, contentType: params.selfieFile.type }),
+      ...(backKey ? [storePrivateFile({ key: backKey, body: backBuffer!, contentType: params.documentBackFile!.type })] : []),
       ...turnKeys.map((key, i) => storePrivateFile({ key, body: turnBuffers[i]!, contentType: params.turnFiles[i]!.type })),
     ]);
   } catch (err) {
@@ -155,7 +164,17 @@ export async function submitManualVerification(params: {
       });
       livenessAssetIds.push(asset.id);
     }
-    const capture = { captureMethod: live ? "LIVE" : "UPLOAD", livenessAssetIds };
+    const backAsset = backKey
+      ? await tx.fileAsset.create({
+          data: { ownerId: params.userId, bucket, key: backKey, contentType: params.documentBackFile!.type, sizeBytes: backBuffer!.length },
+        })
+      : null;
+    const capture = {
+      captureMethod: !live ? "UPLOAD" : params.documentScanned ? "LIVE" : "LIVE_FACE",
+      livenessAssetIds,
+      documentBackAssetId: backAsset?.id ?? null,
+      documentType: params.documentType,
+    };
 
     await tx.consentRecord.create({
       data: {
