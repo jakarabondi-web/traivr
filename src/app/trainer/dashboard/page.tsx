@@ -5,6 +5,7 @@ import { Briefcase, CheckCircle2, Clock, DollarSign, Gauge, ArrowRight, MessageS
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
+import { effectiveIdentityStatus } from "@/lib/simulation";
 import { PageHeader } from "@/components/shared/page-header";
 import { KpiCard } from "@/components/shared/kpi-card";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -120,10 +121,11 @@ export default async function TrainerDashboardPage() {
       orderBy: { createdAt: "desc" },
       take: 3,
     }),
-    prisma.identityVerification.findUnique({ where: { userId }, select: { status: true, expiresAt: true } }),
+    prisma.identityVerification.findUnique({ where: { userId }, select: { status: true, expiresAt: true, providerRef: true } }),
   ]);
 
-  const identityExpiresAt = identityVerification?.status === "VERIFIED" ? identityVerification.expiresAt : null;
+  const identityExpiresAt =
+    identityVerification && effectiveIdentityStatus(identityVerification) === "VERIFIED" ? identityVerification.expiresAt : null;
   const identityExpiry = credentialExpiryStatus(identityExpiresAt);
 
   const pendingCents = earnings

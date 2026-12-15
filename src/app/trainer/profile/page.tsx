@@ -5,6 +5,7 @@ import { ShieldCheck, MapPin, Clock } from "lucide-react";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
+import { isDisallowedSimulatedIdentity } from "@/lib/simulation";
 import { getTrainerGate } from "@/server/services/trainer-gate";
 import { PageHeader } from "@/components/shared/page-header";
 import { GateBanner } from "@/components/trainer/gate-banner";
@@ -21,7 +22,7 @@ export default async function ProfilePage() {
   if (!session?.user) redirect("/login");
   const userId = session.user.id;
 
-  const [profile, application, identity, skills, languages, gate] = await Promise.all([
+  const [profile, application, storedIdentity, skills, languages, gate] = await Promise.all([
     prisma.trainerProfile.findUnique({ where: { userId } }),
     prisma.application.findUnique({ where: { userId } }),
     prisma.identityVerification.findUnique({ where: { userId } }),
@@ -29,6 +30,7 @@ export default async function ProfilePage() {
     prisma.userLanguage.findMany({ where: { trainer: { userId } }, include: { language: true } }),
     getTrainerGate(userId),
   ]);
+  const identity = isDisallowedSimulatedIdentity(storedIdentity?.providerRef) ? null : storedIdentity;
 
   const initials = (session.user.name ?? "T").split(" ").map((p) => p[0]).join("").slice(0, 2).toUpperCase();
 

@@ -4,6 +4,7 @@ import { CheckCircle2, AlertTriangle } from "lucide-react";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
+import { simulationsAllowed } from "@/lib/simulation";
 import { getIdentityProvider } from "@/lib/identity";
 import { listPayoutProviders } from "@/lib/payments";
 import { brand } from "@/config/brand";
@@ -34,8 +35,8 @@ export default async function AdminSettingsPage() {
 
   const integrations = [
     { name: "Email (Resend)", live: emailLive, note: emailLive ? "Sending live" : "Logs to console instead of sending" },
-    { name: `Identity (${identity.label})`, live: !identity.isMocked(), note: identity.isMocked() ? "Simulating decisions" : "Live verification" },
-    ...payouts.map((p) => ({ name: `Payouts — ${p.label}`, live: !p.isMocked(), note: p.isMocked() ? "Simulated, no money moves" : "Live transfers" })),
+    { name: `Identity (${identity.label})`, live: !identity.isMocked(), note: identity.isMocked() ? (simulationsAllowed() ? "Simulating decisions" : "Not connected. Automatic ID checks are off") : "Live verification" },
+    ...payouts.map((p) => ({ name: `Payouts — ${p.label}`, live: !p.isMocked(), note: p.isMocked() ? (simulationsAllowed() ? "Simulated, no money moves" : "Not connected. Payouts are blocked") : "Live transfers" })),
     { name: "IP geolocation", live: geoLive, note: geoLive ? "Live lookups" : "Returns empty results" },
   ];
 
@@ -100,8 +101,8 @@ export default async function AdminSettingsPage() {
         <CardHeader>
           <CardTitle className="text-base">Integrations</CardTitle>
           <CardDescription>
-            Anything not live is running mocked. Set the matching environment variables to activate it —
-            no code changes needed.
+            {simulationsAllowed() ? "Anything not live is running mocked." : "Anything not connected is switched off."}{" "}
+            Set the matching environment variables to activate it.
           </CardDescription>
         </CardHeader>
         <CardContent className="pb-6">
@@ -117,7 +118,7 @@ export default async function AdminSettingsPage() {
                     <p className="text-xs text-muted-foreground">{i.note}</p>
                   </div>
                 </div>
-                <Badge variant={i.live ? "success" : "warning"}>{i.live ? "Live" : "Mocked"}</Badge>
+                <Badge variant={i.live ? "success" : "warning"}>{i.live ? "Live" : simulationsAllowed() ? "Mocked" : "Not connected"}</Badge>
               </li>
             ))}
           </ul>

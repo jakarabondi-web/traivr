@@ -294,7 +294,11 @@ in `resolveOAuthSignIn`, not implicit adapter behavior.
   shared Upstash counters when configured, otherwise per-instance memory.
   Store failures fail open; `RATE_LIMIT_ENABLED=false` disables limits.
   Verify shared counters before relying on limits in a serverless deployment.
-- **Identity verification** (`src/lib/identity/persona.ts`) — simulates
+- **Simulation is development-only** (`src/lib/simulation.ts`) — production
+  builds, Vercel previews included, never return simulated identity decisions
+  or payouts. Unconfigured providers refuse, payout requests stay queued, and
+  identity rows recorded by the simulator are treated as not started.
+- **Identity verification** (`src/lib/identity/persona.ts`) — in development, simulates
   document/liveness/face-match/dedupe decisions unless `PERSONA_API_KEY` and
   `PERSONA_TEMPLATE_ID` are set, so the review workflow can be exercised end
   to end without a vendor account. The manual-review path (above) is a

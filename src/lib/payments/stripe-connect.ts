@@ -1,9 +1,11 @@
+import { simulationsAllowed } from "@/lib/simulation";
 import type { PayoutProvider, PayoutRequestInput, PayoutResult } from "./types";
 
 /**
  * Stripe Connect payouts.
  *
- * MOCKED unless STRIPE_SECRET_KEY is set — see SECURITY.md. When mocked, no
+ * MOCKED in development unless STRIPE_SECRET_KEY is set; a production build
+ * without a key refuses instead — see SECURITY.md. When mocked, no
  * network call is made and a clearly-prefixed fake reference is returned so
  * mock payouts are never mistaken for real ones in the database.
  */
@@ -19,6 +21,9 @@ export const stripeConnectProvider: PayoutProvider = {
     const secretKey = process.env.STRIPE_SECRET_KEY;
 
     if (!secretKey) {
+      if (!simulationsAllowed()) {
+        return { ok: false, failureReason: "Stripe is not configured for real payouts.", mocked: true };
+      }
       console.warn(
         `[payments:stripe:mock] No STRIPE_SECRET_KEY — simulating payout of ${input.amountCents} ` +
           `${input.currency} to ${input.destination} (request ${input.payoutRequestId})`

@@ -2,6 +2,9 @@ import { redirect } from "next/navigation";
 import type { AssessmentAttemptStatus, IdentityStatus, VerificationCheckResult } from "@prisma/client";
 
 import { prisma } from "@/lib/db/prisma";
+import { getIdentityProvider } from "@/lib/identity";
+import { isDisallowedSimulatedIdentity, simulationsAllowed } from "@/lib/simulation";
+import { isStorageConfigured } from "@/lib/storage/s3";
 import { evaluateTrainerGate, type TrainerGateState } from "@/lib/permissions/gating";
 import { surfaceForRoles, type GlobalRole } from "@/lib/permissions/roles";
 import { isReadinessComplete } from "@/server/services/readiness";
@@ -17,7 +20,7 @@ export async function getTrainerGate(userId: string): Promise<TrainerGateState> 
       where: { userId },
       select: { status: true, reviewerMessage: true },
     }),
-    prisma.identityVerification.findUnique({ where: { userId }, select: { status: true } }),
+    prisma.identityVerification.findUnique({ where: { userId }, select: { status: true, providerRef: true } }),
     // A passed screener doesn't count here — only the domain qualification
     // exam satisfies "assessment passed" for the gate.
     prisma.assessmentAttempt.findFirst({
@@ -33,9 +36,11 @@ export async function getTrainerGate(userId: string): Promise<TrainerGateState> 
 
   return evaluateTrainerGate({
     application,
-    identityStatus: identity?.status ?? null,
+    identityStatus:
+      identity && !isDisallowedSimulatedIdentity(identity.providerRef) ? identity.status : null,
     hasPassedAssessment: Boolean(passedAttempt),
     readinessComplete,
+    identityAvailable: !getIdentityProvider().isMocked() || simulationsAllowed() || isStorageConfigured(),
   });
 }
 
@@ -150,7 +155,8 @@ export async function getApplicantReadiness(
       attempts.find((a) => a.assessment.domain === applicationDomain && a.assessment.stage === "QUALIFICATION")) ||
     (applicationDomain && attempts.find((a) => a.assessment.domain === applicationDomain)) ||
     attempts[0];
-  const identityStatus = identity?.status ?? "NOT_STARTED";
+  const identityStatus =
+    identity && !isDisallowedSimulatedIdentity(identity.providerRef) ? identity.status : "NOT_STARTED";
 
   return {
     hasPassedAssessment: Boolean(passedAttempt),
@@ -165,7 +171,7 @@ export async function getApplicantReadiness(
         }
       : null,
     identityStatus,
-    identityChecks: identity
+    identityChecks: identity && !isDisallowedSimulatedIdentity(identity.providerRef)
       ? {
           documentAuthentic: identity.documentAuthentic,
           livenessPassed: identity.livenessPassed,

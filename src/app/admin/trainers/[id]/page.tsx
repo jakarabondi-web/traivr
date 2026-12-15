@@ -5,6 +5,7 @@ import { ArrowLeft, FileCheck2 } from "lucide-react";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
+import { effectiveIdentityStatus } from "@/lib/simulation";
 import { getTrainerGate } from "@/server/services/trainer-gate";
 import { PageHeader } from "@/components/shared/page-header";
 import { KpiCard } from "@/components/shared/kpi-card";
@@ -85,7 +86,7 @@ export default async function TrainerDetailPage({ params }: { params: Promise<{ 
           <CardHeader><CardTitle className="text-base">Verification</CardTitle></CardHeader>
           <CardContent className="space-y-2 pb-6 text-sm">
             <div className="flex justify-between"><span className="text-muted-foreground">Application</span>{user.application ? <StatusBadge status={user.application.status} /> : "—"}</div>
-            <div className="flex justify-between"><span className="text-muted-foreground">Identity</span>{user.identityVerification ? <StatusBadge status={user.identityVerification.status} /> : "—"}</div>
+            <div className="flex justify-between"><span className="text-muted-foreground">Identity</span>{user.identityVerification ? <StatusBadge status={effectiveIdentityStatus(user.identityVerification)} /> : "—"}</div>
             <div className="flex justify-between"><span className="text-muted-foreground">Email</span>{user.emailVerifiedAt ? <Badge variant="success">Verified</Badge> : <Badge variant="warning">Unverified</Badge>}</div>
             <div className="flex justify-between"><span className="text-muted-foreground">Last seen</span><span className="text-xs">{user.locationSignals[0]?.countryCode ?? "—"}</span></div>
           </CardContent>

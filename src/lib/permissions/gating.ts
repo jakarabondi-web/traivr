@@ -50,8 +50,10 @@ export function evaluateTrainerGate(input: {
   hasPassedAssessment: boolean;
   /** Has the trainer finished every calibration task in the readiness program for their domain? */
   readinessComplete: boolean;
+  /** False when no verification route is open, so the copy doesn't send people to a closed step. */
+  identityAvailable?: boolean;
 }): TrainerGateState {
-  const { application, identityStatus, hasPassedAssessment, readinessComplete } = input;
+  const { application, identityStatus, hasPassedAssessment, readinessComplete, identityAvailable = true } = input;
 
   if (!application || application.status === "DRAFT") {
     return {
@@ -154,6 +156,16 @@ export function evaluateTrainerGate(input: {
           "Your ID and selfie are with our verification provider. Most checks finish in a few minutes — we'll email you the moment there's a result.",
         actionHref: "/trainer/verification",
         actionLabel: "View status",
+      };
+    }
+
+    if (identityStatus !== "VERIFIED" && !identityAvailable) {
+      return {
+        canAccessAssignments: false,
+        stage: "identity_required",
+        title: "Identity verification isn't open yet",
+        message:
+          "You've finished everything else. Identity verification is the last step before client work, and you can complete it once it opens.",
       };
     }
 

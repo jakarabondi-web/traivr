@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import type { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { ShieldCheck, FileCheck, Globe, UserCheck, CalendarClock } from "lucide-react";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
+import { SIMULATED_IDENTITY_PREFIX, simulationsAllowed } from "@/lib/simulation";
 import { can } from "@/lib/permissions/can";
 import { credentialExpiryStatus, daysUntil } from "@/lib/utils/credential-expiry";
 import { PageHeader } from "@/components/shared/page-header";
@@ -23,14 +25,19 @@ export default async function CompliancePage() {
   if (!session?.user) redirect("/login");
   const canReview = can(session.user.roles, "trainer.approve");
 
+  // Simulated checks are not compliance evidence on a deployed build.
+  const realOnly: Prisma.IdentityVerificationWhereInput = simulationsAllowed()
+    ? {}
+    : { OR: [{ providerRef: null }, { NOT: { providerRef: { startsWith: SIMULATED_IDENTITY_PREFIX } } }] };
+
   const [identityCounts, consents, jurisdictionRules, verifiedUsers, verifiedWithExpiry, pendingVerifications] =
     await Promise.all([
-      prisma.identityVerification.groupBy({ by: ["status"], _count: true }),
+      prisma.identityVerification.groupBy({ by: ["status"], where: realOnly, _count: true }),
       prisma.consentRecord.findMany({ include: { user: true }, orderBy: { acceptedAt: "desc" }, take: 25 }),
       prisma.projectJurisdictionRule.findMany({ include: { project: true } }),
       prisma.user.count({ where: { emailVerifiedAt: { not: null } } }),
       prisma.identityVerification.findMany({
-        where: { status: "VERIFIED", expiresAt: { not: null } },
+        where: { status: "VERIFIED", expiresAt: { not: null }, AND: [realOnly] },
         include: { user: { select: { firstName: true, lastName: true, email: true } } },
         orderBy: { expiresAt: "asc" },
       }),
@@ -38,6 +45,7 @@ export default async function CompliancePage() {
         where: {
           status: "PENDING",
           submittedAt: { not: null },
+          AND: [realOnly],
           OR: [
             { documentAuthentic: "FAIL" },
             { livenessPassed: "FAIL" },

@@ -1,3 +1,4 @@
+import { isDisallowedSimulatedIdentity } from "@/lib/simulation";
 import { prisma } from "@/lib/db/prisma";
 import { hashIp, lookupIp } from "@/lib/security/geolocation";
 
@@ -54,7 +55,11 @@ export async function checkProjectEligibility(params: {
   if (rules.length === 0) return { eligible: true, reasons: [] };
 
   const reasons: string[] = [];
-  const country = latest?.countryCode ?? identity?.documentCountry ?? null;
+  // A simulated check reports an invented document country.
+  const documentCountry = isDisallowedSimulatedIdentity(identity?.providerRef)
+    ? null
+    : identity?.documentCountry;
+  const country = latest?.countryCode ?? documentCountry ?? null;
 
   const allow = rules.filter((r) => r.mode === "ALLOW").map((r) => r.countryCode);
   const block = rules.filter((r) => r.mode === "BLOCK").map((r) => r.countryCode);

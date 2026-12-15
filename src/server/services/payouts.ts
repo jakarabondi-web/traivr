@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
 import { getPayoutProvider } from "@/lib/payments";
+import { simulationsAllowed } from "@/lib/simulation";
 import { decryptFieldOrLegacy } from "@/lib/security/field-encryption";
 import { postPayoutPaid } from "@/server/services/ledger";
 
@@ -31,12 +32,20 @@ export async function processPayoutRequest(params: {
     throw new PayoutError(`Payout request is already ${request.status.toLowerCase()}.`);
   }
 
+  // Checked before anything is written: the request stays in the queue and the
+  // earnings stay reserved, so it can be approved once the provider is live.
+  const provider = getPayoutProvider(request.provider);
+  if (provider.isMocked() && !simulationsAllowed()) {
+    throw new PayoutError(
+      `${provider.label} isn't connected, so no money can be sent. The request is still in the queue.`
+    );
+  }
+
   await prisma.payoutRequest.update({
     where: { id: request.id },
     data: { status: "PROCESSING", processedBy: params.actorId },
   });
 
-  const provider = getPayoutProvider(request.provider);
   const providerAmount = request.provider === "MPESA" ? mpesaProviderAmount(request.amountCents) : undefined;
   if (request.provider === "MPESA" && providerAmount === null) {
     await prisma.payoutRequest.update({

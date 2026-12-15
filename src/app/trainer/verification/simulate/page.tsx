@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 
 import { auth } from "@/lib/auth";
+import { simulationsAllowed } from "@/lib/simulation";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent } from "@/components/ui/card";
 import { VerificationRefresher } from "@/components/trainer/verification-panel";
@@ -15,6 +16,8 @@ export const metadata: Metadata = { title: "Verification (simulated)" };
  * never renders capture UI here.
  */
 export default async function SimulatePage() {
+  if (!simulationsAllowed()) redirect("/trainer/verification");
+
   const session = await auth();
   if (!session?.user) redirect("/login");
 

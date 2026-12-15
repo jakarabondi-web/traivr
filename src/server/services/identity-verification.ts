@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db/prisma";
 import { getIdentityProvider } from "@/lib/identity";
 import type { VerificationDecision } from "@/lib/identity";
+import { isDisallowedSimulatedIdentity, simulationsAllowed } from "@/lib/simulation";
 import { deletePrivateFile } from "@/lib/storage/s3";
 
 export const MAX_VERIFICATION_ATTEMPTS = 3;
@@ -8,6 +9,9 @@ export const MAX_VERIFICATION_ATTEMPTS = 3;
 const VERIFICATION_VALIDITY_DAYS = 365;
 
 export class VerificationError extends Error {}
+
+const UNAVAILABLE_MESSAGE =
+  "Identity verification isn't available yet. Your progress is saved, and you can complete this step once it opens.";
 
 /**
  * Starts a hosted verification session. Consent is recorded here, before the
@@ -21,18 +25,23 @@ export async function startVerification(params: {
   consentVersion: string;
   ipAddress?: string;
 }) {
-  const existing = await prisma.identityVerification.findUnique({ where: { userId: params.userId } });
+  const provider = getIdentityProvider();
+  if (provider.isMocked() && !simulationsAllowed()) throw new VerificationError(UNAVAILABLE_MESSAGE);
 
-  if (existing?.status === "VERIFIED") {
+  const existing = await prisma.identityVerification.findUnique({ where: { userId: params.userId } });
+  // A simulated result never checked anyone, so it neither counts as
+  // verified nor uses up the person's real attempts.
+  const simulated = isDisallowedSimulatedIdentity(existing?.providerRef);
+
+  if (existing?.status === "VERIFIED" && !simulated) {
     throw new VerificationError("Your identity is already verified.");
   }
-  if (existing && existing.attempts >= MAX_VERIFICATION_ATTEMPTS) {
+  if (existing && !simulated && existing.attempts >= MAX_VERIFICATION_ATTEMPTS) {
     throw new VerificationError(
       "You've reached the maximum number of verification attempts. Contact support to continue."
     );
   }
 
-  const provider = getIdentityProvider();
   const session = await provider.createSession({
     userId: params.userId,
     email: params.email,
@@ -62,7 +71,7 @@ export async function startVerification(params: {
         status: "PENDING",
         provider: provider.key,
         providerRef: session.sessionId,
-        attempts: { increment: 1 },
+        attempts: simulated ? 1 : { increment: 1 },
         submittedAt: new Date(),
       },
     }),
@@ -83,6 +92,12 @@ export async function syncVerificationDecision(userId: string): Promise<Verifica
   if (!record?.providerRef) throw new VerificationError("No verification in progress.");
 
   const provider = getIdentityProvider();
+  if (
+    isDisallowedSimulatedIdentity(record.providerRef) ||
+    (provider.isMocked() && !simulationsAllowed())
+  ) {
+    throw new VerificationError(UNAVAILABLE_MESSAGE);
+  }
   const decision = await provider.getDecision(record.providerRef);
 
   const status =

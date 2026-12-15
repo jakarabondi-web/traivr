@@ -4,6 +4,7 @@ import { Wallet, Clock, CheckCircle2, AlertTriangle } from "lucide-react";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
+import { simulationsAllowed } from "@/lib/simulation";
 import { can } from "@/lib/permissions/can";
 import { listPayoutProviders } from "@/lib/payments";
 import { decryptFieldOrLegacy } from "@/lib/security/field-encryption";
@@ -59,12 +60,18 @@ export default async function AdminPayoutsPage() {
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-foreground" />
           <div className="text-sm">
             <p className="font-medium">
-              Mocked provider{mockedProviders.length > 1 ? "s" : ""}:{" "}
+              {simulationsAllowed() ? "Mocked" : "Not connected"}:{" "}
               {mockedProviders.map((p) => p.label).join(", ")}
             </p>
             <p className="text-muted-foreground">
-              No provider credentials are configured, so approving a payout simulates the transfer and
-              records a <code className="font-mono text-xs">mock_</code> reference. No real money moves.
+              {simulationsAllowed() ? (
+                <>
+                  No provider credentials are configured, so approving a payout simulates the transfer and
+                  records a <code className="font-mono text-xs">mock_</code> reference. No real money moves.
+                </>
+              ) : (
+                "Payouts through these can't be approved until the account is connected. Requests stay in the queue and nothing is marked paid."
+              )}
             </p>
           </div>
         </div>

@@ -4,6 +4,7 @@ import { ShieldCheck, CheckCircle2, XCircle, Clock } from "lucide-react";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
+import { isDisallowedSimulatedIdentity, simulationsAllowed } from "@/lib/simulation";
 import { getIdentityProvider } from "@/lib/identity";
 import { isStorageConfigured } from "@/lib/storage/s3";
 import { credentialExpiryStatus, daysUntil } from "@/lib/utils/credential-expiry";
@@ -29,10 +30,13 @@ export default async function VerificationPage() {
   const session = await auth();
   if (!session?.user) redirect("/login");
 
-  const record = await prisma.identityVerification.findUnique({ where: { userId: session.user.id } });
+  const stored = await prisma.identityVerification.findUnique({ where: { userId: session.user.id } });
+  // A simulated result on a deployed build is shown as if it never happened.
+  const record = isDisallowedSimulatedIdentity(stored?.providerRef) ? null : stored;
   const provider = getIdentityProvider();
   const mocked = provider.isMocked();
   const manualAvailable = isStorageConfigured();
+  const automatedUnavailable = mocked && !simulationsAllowed();
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -41,7 +45,20 @@ export default async function VerificationPage() {
         description="We verify every trainer's identity before they access client work."
       />
 
-      {mocked ? (
+      {automatedUnavailable ? (
+        record?.status === "VERIFIED" || record?.status === "PENDING" ? null : (
+          <div className="rounded-lg border border-warning/50 bg-warning/10 p-4 text-sm">
+            <p className="font-medium">
+              {manualAvailable ? "Automatic verification isn't available yet" : "Identity verification isn't open yet"}
+            </p>
+            <p className="text-muted-foreground">
+              {manualAvailable
+                ? "Upload your documents below and a team member will review them."
+                : "You don't need to do anything right now. Your progress is saved, and you can complete this step once it opens."}
+            </p>
+          </div>
+        )
+      ) : mocked ? (
         <div className="rounded-lg border border-warning/50 bg-warning/10 p-4 text-sm">
           <p className="font-medium">{manualAvailable ? "Automated verification unavailable" : "Simulated verification"}</p>
           <p className="text-muted-foreground">
@@ -97,7 +114,7 @@ export default async function VerificationPage() {
                       Your verification expired{record.expiresAt ? ` on ${record.expiresAt.toLocaleDateString()}` : ""}.
                       Re-verify to keep working on client tasks.
                     </p>
-                    <VerificationStarter />
+                    {automatedUnavailable ? null : <VerificationStarter />}
                   </div>
                 );
               }
@@ -120,7 +137,7 @@ export default async function VerificationPage() {
               Submitted for manual review. We&apos;ll email you once a team member has looked at it —
               typically within a few business days.
             </p>
-          ) : record?.status === "PENDING" ? (
+          ) : automatedUnavailable ? null : record?.status === "PENDING" ? (
             <VerificationRefresher />
           ) : (
             <VerificationStarter />

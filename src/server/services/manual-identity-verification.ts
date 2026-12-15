@@ -1,3 +1,4 @@
+import { isDisallowedSimulatedIdentity } from "@/lib/simulation";
 import crypto from "node:crypto";
 
 import { prisma } from "@/lib/db/prisma";
@@ -44,10 +45,11 @@ export async function submitManualVerification(params: {
   }
 
   const existing = await prisma.identityVerification.findUnique({ where: { userId: params.userId } });
-  if (existing?.status === "VERIFIED") {
+  const simulated = isDisallowedSimulatedIdentity(existing?.providerRef);
+  if (existing?.status === "VERIFIED" && !simulated) {
     throw new ManualVerificationError("Your identity is already verified.");
   }
-  if (existing && existing.attempts >= MAX_VERIFICATION_ATTEMPTS) {
+  if (existing && !simulated && existing.attempts >= MAX_VERIFICATION_ATTEMPTS) {
     throw new ManualVerificationError(
       "You've reached the maximum number of verification attempts. Contact support to continue."
     );
@@ -113,7 +115,7 @@ export async function submitManualVerification(params: {
         providerRef: null,
         documentAssetId: documentAsset.id,
         selfieAssetId: selfieAsset.id,
-        attempts: { increment: 1 },
+        attempts: simulated ? 1 : { increment: 1 },
         submittedAt: new Date(),
         // A fresh submission — any prior automated check outcomes no longer
         // apply, and a reviewer shouldn't see stale PASS/FAIL badges next to

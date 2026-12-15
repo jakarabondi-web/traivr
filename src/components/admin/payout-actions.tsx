@@ -33,14 +33,8 @@ export function PayoutActions({
 
   return (
     <div className="flex items-center justify-end gap-2">
-      {approveState.message ? (
-        <span
-          className={
-            approveState.status === "error" ? "text-xs text-destructive" : "text-xs text-success"
-          }
-        >
-          {approveState.message}
-        </span>
+      {approveState.status === "success" && approveState.message ? (
+        <span className="text-xs text-success">{approveState.message}</span>
       ) : null}
       {declineState.message ? (
         <span className="text-xs text-muted-foreground">{declineState.message}</span>
@@ -60,6 +54,9 @@ export function PayoutActions({
               reversed from this screen once sent.
             </DialogDescription>
           </DialogHeader>
+          {approveState.status === "error" && approveState.message ? (
+            <p role="alert" className="text-sm text-destructive">{approveState.message}</p>
+          ) : null}
           <form action={approveAction}>
             <input type="hidden" name="payoutRequestId" value={payoutRequestId} />
             <DialogFooter>

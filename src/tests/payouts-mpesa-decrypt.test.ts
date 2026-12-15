@@ -29,7 +29,7 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 
 vi.mock("@/lib/payments", () => ({
-  getPayoutProvider: () => ({ label: "M-Pesa", send: (...a: unknown[]) => send(...a) }),
+  getPayoutProvider: () => ({ label: "M-Pesa", isMocked: () => false, send: (...a: unknown[]) => send(...a) }),
 }));
 
 const { processPayoutRequest } = await import("@/server/services/payouts");

@@ -5,6 +5,7 @@ import { Users } from "lucide-react";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
+import { effectiveIdentityStatus } from "@/lib/simulation";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Card, CardContent } from "@/components/ui/card";
@@ -73,7 +74,7 @@ export default async function AdminTrainersPage({
                     </TableCell>
                     <TableCell className="text-sm">{t.country ?? "—"}</TableCell>
                     <TableCell>{t.user.application ? <StatusBadge status={t.user.application.status} /> : <Badge variant="outline">None</Badge>}</TableCell>
-                    <TableCell>{t.user.identityVerification ? <StatusBadge status={t.user.identityVerification.status} /> : <Badge variant="outline">Not started</Badge>}</TableCell>
+                    <TableCell>{t.user.identityVerification ? <StatusBadge status={effectiveIdentityStatus(t.user.identityVerification)} /> : <Badge variant="outline">Not started</Badge>}</TableCell>
                     <TableCell className="tabular-nums">{t.qualityScore ? `${Math.round(t.qualityScore * 100)}%` : "—"}</TableCell>
                     <TableCell>{t.user.riskFlags.length ? <Badge variant="destructive">{t.user.riskFlags.length}</Badge> : <span className="text-xs text-muted-foreground">—</span>}</TableCell>
                     <TableCell className="text-right">
