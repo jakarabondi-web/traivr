@@ -33,6 +33,12 @@ vi.mock("@/lib/storage/s3", () => ({
   StorageError: class StorageError extends Error {},
 }));
 
+const analyseFaces = vi.fn();
+vi.mock("@/server/services/identity-engine", () => ({
+  analyseFaces: (...a: unknown[]) => analyseFaces(...a),
+  readDocument: vi.fn(),
+}));
+
 const { submitManualVerification, ManualVerificationError } = await import(
   "@/server/services/manual-identity-verification"
 );
@@ -45,6 +51,8 @@ function makeFile(name: string, type: string, sizeBytes: number): File {
 
 beforeEach(() => {
   vi.unstubAllEnvs();
+  vi.stubEnv("AUTH_SECRET", "test-only-secret");
+  analyseFaces.mockReset().mockResolvedValue(goodFaces);
   identityVerificationFindUnique.mockReset().mockResolvedValue(null);
   fileAssetCreate.mockReset().mockImplementation(({ data }: { data: Record<string, unknown> }) =>
     Promise.resolve({ id: `asset-${data.key}`, ...data })
@@ -69,7 +77,15 @@ beforeEach(() => {
 const baseParams = {
   userId: "user-1",
   email: "trainer@example.com",
-  consentVersion: "manual-v1",
+  consentVersion: "manual-v3",
+  details: { country: "KE", number: "23456789", expires: null },
+  sendAnyway: false,
+};
+
+const clear = { blurry: false, dark: false, bright: false };
+const goodFaces = {
+  documentRotation: 0, documentFaces: 1, selfieFaces: 1, distance: 0.3,
+  documentFace: Buffer.from("a"), selfieFace: Buffer.from("b"), documentQuality: clear, selfieQuality: clear,
 };
 
 describe("submitManualVerification", () => {
@@ -171,6 +187,37 @@ describe("submitManualVerification", () => {
     expect(consentRecordCreate).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ userId: "user-1", type: "biometric_identity_verification" }) })
     );
+  });
+});
+
+describe("photo check before accepting", () => {
+  const files = () => ({
+    documentFile: makeFile("id.jpg", "image/jpeg", 1000),
+    selfieFile: makeFile("selfie.jpg", "image/jpeg", 1000),
+  });
+
+  it("asks for a retake, and stores nothing", async () => {
+    analyseFaces.mockResolvedValue({ ...goodFaces, selfieFace: null, selfieFaces: 0 });
+    const result = await submitManualVerification({ ...baseParams, ...files() });
+    expect(result).toMatchObject({ status: "retake", advice: [expect.stringMatching(/selfie/)] });
+    expect(uploadPrivateFile).not.toHaveBeenCalled();
+  });
+
+  it("never locks anyone out: the same photos can be sent anyway", async () => {
+    analyseFaces.mockResolvedValue({ ...goodFaces, selfieFace: null, selfieFaces: 0 });
+    const result = await submitManualVerification({ ...baseParams, ...files(), sendAnyway: true });
+    expect(result.status).toBe("submitted");
+  });
+
+  it("still accepts photos when the check itself is broken", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    analyseFaces.mockRejectedValue(new Error("engine down"));
+    expect((await submitManualVerification({ ...baseParams, ...files() })).status).toBe("submitted");
+  });
+
+  it("stores the ID number only encrypted or hashed", async () => {
+    await submitManualVerification({ ...baseParams, ...files() });
+    expect(JSON.stringify(identityVerificationUpsert.mock.calls)).not.toContain("23456789");
   });
 });
 

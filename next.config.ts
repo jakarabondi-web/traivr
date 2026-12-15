@@ -51,7 +51,22 @@ const securityHeaders = [
   { key: "X-DNS-Prefetch-Control", value: "on" },
 ];
 
+// Read from disk at run time by src/server/services/identity-engine.ts, so
+// the bundler can't see that they're needed.
+const identityEngineFiles = [
+  "./node_modules/@vladmandic/face-api/model/{ssd_mobilenetv1,face_landmark_68,face_recognition}_model*",
+  "./node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm",
+  "./node_modules/@tesseract.js-data/eng/4.0.0_best_int/*",
+  "./node_modules/tesseract.js/src/**/*",
+  "./node_modules/tesseract.js-core/tesseract-core{,-simd,-relaxedsimd}-lstm.{js,wasm}",
+];
+
 const nextConfig: NextConfig = {
+  serverExternalPackages: ["@vladmandic/face-api", "@tensorflow/tfjs", "@tensorflow/tfjs-backend-wasm", "tesseract.js", "sharp"],
+  outputFileTracingIncludes: {
+    "/trainer/verification": identityEngineFiles,
+    "/admin/identity": identityEngineFiles,
+  },
   // Two ID photos, shrunk in the browser first. Vercel itself refuses
   // anything over 4.5MB, so a higher number here would not help.
   experimental: { serverActions: { bodySizeLimit: "4mb" } },

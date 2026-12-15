@@ -15,22 +15,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { compareFaces, loadPhoto, readDocumentText, type FaceComparison } from "@/lib/identity/review/compare-faces";
 import { matchName, readPassportZone, suggestDocumentNumber, suggestExpiry, type NameMatch } from "@/lib/identity/review/document-text";
 import { faceAdvice, type PhotoQuality } from "@/lib/identity/review/face-score";
-import { checkIdentityDocument, decideIdentity, type DecisionInput } from "@/server/actions/identity-review";
+import { REJECTION_REASONS } from "@/lib/identity/review/reasons";
+import type { Precheck } from "@/lib/identity/review/triage";
+import { checkIdentityDocument, decideIdentity, leaveReviews, openReview, type DecisionInput } from "@/server/actions/identity-review";
 
 type Load<T> = { state: "working" } | { state: "done"; value: T } | { state: "failed" };
-type TextResult = { name: NameMatch; missing: string[]; readable: boolean };
+type TextResult = { name: NameMatch; missing: string[]; readable: boolean; numberSeen?: boolean };
+type DeskFaces = Omit<FaceComparison, "documentQuality" | "selfieQuality"> & { documentIssue: string | null; selfieIssue: string | null };
 type Tone = "good" | "warn" | "bad" | "info" | "working";
 type View = "faces" | "document" | "selfie";
-
-const REASONS: Array<[string, string]> = [
-  ["Blurry ID", "The photo of your ID is too blurry to read. Please take it again in good light, with all four corners showing."],
-  ["Code missing", "Your selfie doesn't clearly show the code we gave you. Please write the new code on paper and hold it next to your face."],
-  ["Name differs", "The name on your ID doesn't match the name on your account. Please correct your account name or send a matching ID."],
-  ["Face unclear", "We couldn't clearly compare your selfie with your ID. Please take a new selfie facing the camera, in good light."],
-  ["ID expired", "The ID you sent has expired. Please send one that is still valid."],
-  ["ID already used", "This ID is already linked to another Traivr account. If you think that's a mistake, please contact support@traivr.com."],
-  ["Not an ID", "The document you sent isn't a government-issued photo ID. Please send a national ID, passport or driving licence."],
-];
 
 function qualityProblem(q: PhotoQuality): string | null {
   if (q.blurry) return "looks blurry";
@@ -38,6 +31,12 @@ function qualityProblem(q: PhotoQuality): string | null {
   if (q.bright) return "is overexposed";
   return null;
 }
+
+const withIssues = ({ documentQuality, selfieQuality, ...rest }: FaceComparison): DeskFaces => ({
+  ...rest,
+  documentIssue: qualityProblem(documentQuality),
+  selfieIssue: qualityProblem(selfieQuality),
+});
 
 function Finding({ tone, title, detail }: { tone: Tone; title: string; detail?: string }) {
   const Icon = { good: CheckCircle2, warn: AlertTriangle, bad: XCircle, info: Info, working: Loader2 }[tone];
@@ -66,24 +65,54 @@ export function ReviewDesk(props: {
   documentUrl: string | null;
   selfieUrl: string | null;
   countries: Array<{ code: string; name: string }>;
+  /** What the trainer typed about their ID. */
+  details: { country: string; number: string; expires: string | null } | null;
+  /** Results already worked out on the server; without them this screen checks the photos itself. */
+  prepared: { precheck: Precheck; documentFaceUrl: string | null; selfieFaceUrl: string | null } | null;
 }) {
+  const { details, prepared } = props;
   const { userId, name, code, documentUrl, selfieUrl } = props;
   const router = useRouter();
   const [photos, setPhotos] = useState<Load<{ doc: HTMLImageElement; selfie: HTMLImageElement }>>({ state: "working" });
-  const [faces, setFaces] = useState<Load<FaceComparison>>({ state: "working" });
-  const [text, setText] = useState<Load<TextResult>>({ state: "working" });
-  const [view, setView] = useState<View>("faces");
+  const [faces, setFaces] = useState<Load<DeskFaces>>(() =>
+    prepared && (prepared.precheck.documentFaces > 0 || prepared.precheck.selfieFaces > 0)
+      ? {
+          state: "done",
+          value: {
+            ...prepared.precheck,
+            documentFace: prepared.documentFaceUrl,
+            selfieFace: prepared.selfieFaceUrl,
+          },
+        }
+      : { state: "working" }
+  );
+  const [text, setText] = useState<Load<TextResult>>(() =>
+    prepared && prepared.precheck.name !== "unreadable"
+      ? {
+          state: "done",
+          value: {
+            name: prepared.precheck.name,
+            missing: prepared.precheck.missingNames,
+            readable: true,
+            numberSeen: details ? prepared.precheck.numberSeen : undefined,
+          },
+        }
+      : { state: "working" }
+  );
+  const facesReady = useRef(faces.state === "done");
+  const textReady = useRef(text.state === "done");
+  const [view, setView] = useState<View>(prepared && !(prepared.documentFaceUrl && prepared.selfieFaceUrl) ? "document" : "faces");
   /** Which way up the ID is, once its text has been read. */
   const [upright, setUpright] = useState<number | null>(null);
 
   // Left blank on purpose: where someone lives is often not who issued their
   // ID, and a wrong country would hide a reused one.
-  const [country, setCountry] = useState("");
-  const [number, setNumber] = useState("");
+  const [country, setCountry] = useState(details?.country ?? "");
+  const [number, setNumber] = useState(details?.number ?? "");
   const [numberSuggested, setNumberSuggested] = useState(false);
-  const [expires, setExpires] = useState("");
+  const [expires, setExpires] = useState(details?.expires ?? "");
   const [expirySuggested, setExpirySuggested] = useState(false);
-  const [noExpiry, setNoExpiry] = useState(false);
+  const [noExpiry, setNoExpiry] = useState(details !== null && details.expires === null);
   const [duplicates, setDuplicates] = useState<{ key: string; matches: Array<{ name: string; status: string }> } | null>(null);
 
   const [checks, setChecks] = useState([false, false, false, false]);
@@ -91,7 +120,24 @@ export function ReviewDesk(props: {
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
-  const touched = useRef({ number: false, expires: false });
+  const touched = useRef({ number: details !== null, expires: details !== null });
+  const [heldBy, setHeldBy] = useState<string | null>(null);
+
+  // Let colleagues know this one is being looked at.
+  useEffect(() => {
+    let live = true;
+    const claim = () =>
+      openReview(userId)
+        .then((r) => live && setHeldBy(r.ok ? null : r.by || "another reviewer"))
+        .catch(() => {});
+    void claim();
+    const keep = setInterval(claim, 4 * 60_000);
+    return () => {
+      live = false;
+      clearInterval(keep);
+      void leaveReviews([userId]).catch(() => {});
+    };
+  }, [userId]);
 
   useEffect(() => {
     let live = true;
@@ -104,8 +150,8 @@ export function ReviewDesk(props: {
       } catch {
         if (!live) return;
         setPhotos({ state: "failed" });
-        setFaces({ state: "failed" });
-        setText({ state: "failed" });
+        if (!facesReady.current) setFaces({ state: "failed" });
+        if (!textReady.current) setText({ state: "failed" });
         return;
       }
       if (!live) return;
@@ -113,12 +159,12 @@ export function ReviewDesk(props: {
 
       let rotation = 0;
       let compared = false;
-      try {
+      if (!facesReady.current) try {
         const result = await compareFaces(doc, selfie);
         rotation = result.documentRotation;
         compared = true;
         if (!live) return;
-        setFaces({ state: "done", value: result });
+        setFaces({ state: "done", value: withIssues(result) });
         if (!result.documentFace || !result.selfieFace) setView("document");
       } catch (err) {
         console.error("[review-desk] face comparison unavailable:", err);
@@ -127,6 +173,7 @@ export function ReviewDesk(props: {
         setView("document");
       }
 
+      if (textReady.current) return;
       try {
         const compareName = (t: string) => {
           const strip = readPassportZone(t);
@@ -143,7 +190,7 @@ export function ReviewDesk(props: {
           if (compared && read.rotation !== rotation) {
             setFaces({ state: "working" });
             const again = await compareFaces(doc, selfie, read.rotation);
-            if (live) setFaces({ state: "done", value: again });
+            if (live) setFaces({ state: "done", value: withIssues(again) });
           }
         }
         setText({ state: "done", value: { name: match.result, missing: match.missing, readable: raw.replace(/\W/g, "").length > 15 } });
@@ -201,6 +248,7 @@ export function ReviewDesk(props: {
     !noExpiry && !expires && "enter the expiry date",
     expired && "this ID has expired",
     takenBy && "this ID belongs to another account",
+    heldBy && `${heldBy} is reviewing this one`,
   ].filter(Boolean) as string[];
 
   function decide(approve: boolean) {
@@ -296,8 +344,10 @@ export function ReviewDesk(props: {
                 : <Finding tone="warn" title="The account name wasn't found on the ID" detail="It may be hard to read. Check the ID photo." />
               ) : null}
 
-              {face && qualityProblem(face.documentQuality) ? <Finding tone="warn" title={`The ID photo ${qualityProblem(face.documentQuality)}`} /> : null}
-              {face && qualityProblem(face.selfieQuality) ? <Finding tone="warn" title={`The selfie ${qualityProblem(face.selfieQuality)}`} /> : null}
+              {face?.documentIssue ? <Finding tone="warn" title={`The ID photo ${face.documentIssue}`} /> : null}
+              {face?.selfieIssue ? <Finding tone="warn" title={`The selfie ${face.selfieIssue}`} /> : null}
+              {text.state === "done" && text.value.numberSeen === true ? <Finding tone="good" title="The ID number matches the photo" /> : null}
+              {text.state === "done" && text.value.numberSeen === false ? <Finding tone="warn" title="The ID number wasn't found in the photo" detail="Check it against the ID before approving." /> : null}
 
               {expired ? <Finding tone="bad" title="This ID has expired" /> : null}
               {!numberReady ? <Finding tone="info" title="Has this ID been used before?" detail="Enter the ID number to check." />
@@ -325,7 +375,7 @@ export function ReviewDesk(props: {
               <Input id="id-number" value={number} autoComplete="off" autoCapitalize="characters"
                 onChange={(e) => { touched.current.number = true; setNumberSuggested(false); setNumber(e.target.value); }} />
               <p className="text-xs text-muted-foreground">
-                {numberSuggested ? "Read from the photo. Check it against the ID. " : ""}Saved only as a scrambled code.
+                {numberSuggested ? "Read from the photo. Check it against the ID. " : details ? "Typed by the trainer. Check it against the ID. " : ""}Saved only as a scrambled code.
               </p>
             </div>
             <div className="space-y-1.5">
@@ -349,13 +399,16 @@ export function ReviewDesk(props: {
             ))}
           </fieldset>
 
+          {heldBy ? (
+            <p role="status" className="rounded-md bg-warning/10 p-3 text-sm">{heldBy} is reviewing this one now. You can look, but not decide.</p>
+          ) : null}
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
 
           {rejecting ? (
             <div className="space-y-3">
               <p className="text-sm font-medium">What should the trainer fix?</p>
               <div className="flex flex-wrap gap-2">
-                {REASONS.map(([label, message]) => (
+                {REJECTION_REASONS.map(([label, message]) => (
                   <Button key={label} type="button" size="sm" variant={reason === message ? "default" : "outline"} onClick={() => setReason(message)}>{label}</Button>
                 ))}
               </div>
@@ -369,7 +422,7 @@ export function ReviewDesk(props: {
             <div className="space-y-2">
               <div className="flex gap-2">
                 <Button type="button" variant="violet" className="flex-1" disabled={saving || missing.length > 0} onClick={() => decide(true)}>{saving ? "Saving…" : "Approve"}</Button>
-                <Button type="button" variant="outline" className="flex-1" disabled={saving} onClick={() => setRejecting(true)}>Reject</Button>
+                <Button type="button" variant="outline" className="flex-1" disabled={saving || heldBy !== null} onClick={() => setRejecting(true)}>Reject</Button>
               </div>
               {missing.length > 0 ? <p className="text-xs text-muted-foreground">Before approving: {missing.join(", ")}.</p> : null}
             </div>

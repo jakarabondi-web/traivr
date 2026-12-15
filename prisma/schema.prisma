@@ -511,6 +511,12 @@ enum IdentityStatus {
   FAILED
 }
 
+enum IdentityTriage {
+  READY
+  LOOK
+  PROBLEM
+}
+
 enum VerificationCheckResult {
   PASS
   FAIL
@@ -567,6 +573,23 @@ model IdentityVerification {
   /// Keyed hash of country + ID number, entered by the reviewer. Lets one ID
   /// be spotted on two accounts without keeping the number itself.
   documentNumberHash String?
+
+  /// What the trainer typed about their ID (country, number, expiry), as
+  /// encrypted JSON. Cleared with the photos when a decision is recorded.
+  submittedDetails String?
+
+  /// Where the automatic checks put this submission in the review queue. It
+  /// orders work for people; nothing is approved or rejected from it.
+  triage       IdentityTriage?
+  precheck     Json?
+  precheckedAt DateTime?
+  /// Lined-up face crops for the review screens. Deleted with the photos.
+  documentFaceAssetId String?
+  selfieFaceAssetId   String?
+
+  /// Reviewer working on this now, so two people don't open the same one.
+  claimedBy String?
+  claimedAt DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

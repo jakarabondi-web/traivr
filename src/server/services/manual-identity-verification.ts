@@ -1,7 +1,12 @@
 import { isDisallowedSimulatedIdentity } from "@/lib/simulation";
 import crypto from "node:crypto";
 
+import { Prisma } from "@prisma/client";
+
 import { prisma } from "@/lib/db/prisma";
+import { documentNumberHash } from "@/lib/identity/review/document-hash";
+import { analyseFaces } from "@/server/services/identity-engine";
+import { retakeAdvice, runPrecheck, sealDetails, type SubmittedDetails } from "@/server/services/identity-precheck";
 import {
   currentBucket,
   isPrivateStorageAvailable,
@@ -48,9 +53,12 @@ export async function submitManualVerification(params: {
   email: string;
   documentFile: File;
   selfieFile: File;
+  details: SubmittedDetails;
+  /** The trainer was asked for better photos and chose to send these. */
+  sendAnyway: boolean;
   consentVersion: string;
   ipAddress?: string;
-}) {
+}): Promise<{ status: "retake"; advice: string[] } | { status: "submitted"; finish: () => Promise<void> }> {
   if (!isPrivateStorageAvailable()) {
     throw new ManualVerificationError(
       "Manual verification isn't available in this environment yet. Ask an administrator."
@@ -83,6 +91,18 @@ export async function submitManualVerification(params: {
 
   assertImageBytes("ID photo", documentBuffer);
   assertImageBytes("Selfie", selfieBuffer);
+
+  // Look at the photos before accepting them, so a bad one is fixed now rather
+  // than after a reviewer's wait. If the check itself breaks, accept them: a
+  // person will look either way.
+  const faces = await analyseFaces(documentBuffer, selfieBuffer).catch((err) => {
+    console.error("[manual-identity] photo check unavailable:", err);
+    return null;
+  });
+  const advice = faces ? retakeAdvice(faces) : [];
+  // Never a hard stop: the detector misses some real faces, and that must not
+  // lock anyone out.
+  if (advice.length > 0 && !params.sendAnyway) return { status: "retake", advice };
 
   const stamp = crypto.randomUUID();
   const documentKey = `identity-verification/${params.userId}/${stamp}-document`;
@@ -132,6 +152,8 @@ export async function submitManualVerification(params: {
         selfieAssetId: selfieAsset.id,
         attempts: 1,
         submittedAt: new Date(),
+        submittedDetails: sealDetails(params.details),
+        documentNumberHash: documentNumberHash(params.details.country, params.details.number),
       },
       update: {
         status: "PENDING",
@@ -154,6 +176,15 @@ export async function submitManualVerification(params: {
         reviewedBy: null,
         reviewedAt: null,
         notes: null,
+        submittedDetails: sealDetails(params.details),
+        documentNumberHash: documentNumberHash(params.details.country, params.details.number),
+        triage: null,
+        precheck: Prisma.DbNull,
+        precheckedAt: null,
+        documentFaceAssetId: null,
+        selfieFaceAssetId: null,
+        claimedBy: null,
+        claimedAt: null,
       },
     });
 
@@ -172,4 +203,12 @@ export async function submitManualVerification(params: {
     await discard();
     throw err;
   });
+
+  return {
+    status: "submitted",
+    finish: () =>
+      runPrecheck(params.userId, faces ? { faces, sentAnyway: advice.length > 0 } : undefined).catch((err) =>
+        console.error("[manual-identity] precheck failed:", err)
+      ),
+  };
 }

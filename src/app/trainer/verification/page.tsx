@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db/prisma";
 import { isDisallowedSimulatedIdentity, simulationsAllowed } from "@/lib/simulation";
 import { getIdentityProvider } from "@/lib/identity";
 import { isPrivateStorageAvailable } from "@/lib/storage/private-files";
+import { ISSUING_COUNTRIES } from "@/lib/identity/review/countries";
 import { selfieCode } from "@/lib/identity/selfie-code";
 import { credentialExpiryStatus, daysUntil } from "@/lib/utils/credential-expiry";
 import { PageHeader } from "@/components/shared/page-header";
@@ -17,6 +18,9 @@ import {
   VerificationRefresher,
   ManualVerificationUpload,
 } from "@/components/trainer/verification-panel";
+
+// Photo checks run in the submit action and just after it.
+export const maxDuration = 60;
 
 export const metadata: Metadata = { title: "Identity verification" };
 
@@ -149,7 +153,7 @@ export default async function VerificationPage() {
             <CardTitle className="text-base">{automatedUnavailable ? "Send your photos" : "Or verify manually"}</CardTitle>
           </CardHeader>
           <CardContent className="pb-6">
-            <ManualVerificationUpload code={selfieCode(session.user.id, expired ? 0 : (record?.attempts ?? 0))} />
+            <ManualVerificationUpload countries={ISSUING_COUNTRIES} code={selfieCode(session.user.id, expired ? 0 : (record?.attempts ?? 0))} />
           </CardContent>
         </Card>
       ) : null}

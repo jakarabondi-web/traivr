@@ -73,17 +73,26 @@ BIPA scope for as long as the images exist. Two things bound that exposure:
   states images are stored only until reviewed, then deleted, and that
   there's no automated liveness check.
 
-- **Face comparison runs in the reviewer's browser** (`src/lib/identity/review/compare-faces.ts`)
-  with models served from this site. Descriptors live only inside that function:
-  never return, log, or store one. What is kept is a single similarity score and
-  the reviewer's decision. Searching one face against every account (1:N) is
-  deliberately not built, because it would mean storing templates.
+- **Face comparison runs on our own server** (`src/server/services/identity-engine.ts`)
+  when a trainer submits, with the reviewer's browser as a fallback
+  (`src/lib/identity/review/compare-faces.ts`). No photo goes to a third party.
+  Descriptors live only inside those two functions: never return, log, or store
+  one. Until a decision we hold the photos, two face crops, what the trainer
+  typed (all encrypted) and the check results; afterwards, one similarity score,
+  the decision and the hashed ID number. Searching one face against every
+  account (1:N) is deliberately not built, because it would mean storing
+  templates.
+- **The checks sort the queue and nothing else** (`src/lib/identity/review/triage.ts`).
+  "Faces look different" can send someone to "Look closer", never to "Problem".
+  Every approval and rejection is a person's tap, including on the quick screen.
+- **The photo check at upload is never a hard stop.** The detector misses some
+  real faces, so "send them anyway" must stay.
 - **The comparison advises; a person decides.** It is known to be less reliable
   for some groups, including people with darker skin, and for old ID portraits.
   Never wire it to approve or reject. The tool's reading is written to the audit
   log beside each decision so patterns of error can be found.
 - **It is still biometric processing**, even without storage. Consent text is
-  versioned (`manual-v2`); the published privacy policy must cover it before
+  versioned (`manual-v3`); the published privacy policy must cover it before
   real submissions.
 - **ID numbers are kept only as a keyed hash** (`documentNumberHash`), to catch
   one ID used on two accounts.

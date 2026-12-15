@@ -81,15 +81,24 @@ export function VerificationStarter() {
  * and there's no automated liveness/anti-spoof check, just a human looking
  * at two photos.
  */
-export function ManualVerificationUpload({ code }: { code: string }) {
+export function ManualVerificationUpload({
+  code,
+  countries,
+}: {
+  code: string;
+  countries: Array<{ code: string; name: string }>;
+}) {
   const [state, action, pending] = useActionState(submitManualVerificationAction, manualInitialState);
   const [consented, setConsented] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [noExpiry, setNoExpiry] = useState(false);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
+    const pressed = (event.nativeEvent as SubmitEvent).submitter;
+    if (pressed instanceof HTMLButtonElement && pressed.value === "anyway") data.set("sendAnyway", "true");
     setPhotoError(null);
     setPreparing(true);
     try {
@@ -114,9 +123,29 @@ export function ManualVerificationUpload({ code }: { code: string }) {
           <li>• You send a photo of a government-issued ID and a selfie</li>
           <li>• Software compares the face on your ID with your selfie to help our reviewer</li>
           <li>• A person always makes the decision</li>
-          <li>• Both photos are stored encrypted, and deleted once the decision is made</li>
+          <li>• Your photos and ID details are stored encrypted, and deleted once the decision is made</li>
           <li>• We don&apos;t keep face data. We keep the result and a scrambled code of your ID number, to stop one ID being used on two accounts</li>
         </ul>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="manual-country">Country that issued your ID</Label>
+        <select id="manual-country" name="country" required defaultValue="" className="h-10 w-full rounded-md border border-input bg-surface px-3 text-base sm:text-sm">
+          <option value="" disabled>Choose…</option>
+          {countries.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+        </select>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="manual-number">ID number, exactly as printed</Label>
+        <Input id="manual-number" name="number" required autoComplete="off" autoCapitalize="characters" />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="manual-expires">Expiry date</Label>
+        <Input id="manual-expires" name="expires" type="date" required={!noExpiry} disabled={noExpiry} />
+        <Label className="flex min-h-8 items-center gap-2 text-sm font-normal">
+          <Checkbox checked={noExpiry} onCheckedChange={(v) => setNoExpiry(v === true)} /> My ID has no expiry date
+        </Label>
+        <input type="hidden" name="noExpiry" value={noExpiry ? "true" : "false"} />
       </div>
 
       <div className="space-y-1.5">
@@ -148,9 +177,23 @@ export function ManualVerificationUpload({ code }: { code: string }) {
         <p role="alert" className="text-sm text-destructive">{photoError ?? state.message}</p>
       ) : null}
 
+      {state.status === "retake" && state.advice && !pending && !preparing ? (
+        <div role="alert" className="space-y-3 rounded-lg border border-warning/50 bg-warning/10 p-4 text-sm">
+          <p className="font-medium">Please retake {state.advice.length > 1 ? "your photos" : "this photo"}</p>
+          <ul className="space-y-1 text-muted-foreground">
+            {state.advice.map((line) => <li key={line}>• {line}</li>)}
+          </ul>
+          <p className="text-muted-foreground">
+            Choose a new photo above, then submit again. If you think the photos are fine, you can{" "}
+            <button type="submit" name="send" value="anyway" className="font-medium text-foreground underline">send them anyway</button>.
+            A person will check them.
+          </p>
+        </div>
+      ) : null}
+
       <Button type="submit" variant="violet" disabled={pending || preparing || !consented}>
         <Upload className="size-4" />
-        {pending || preparing ? "Uploading…" : "Submit for manual review"}
+        {pending || preparing ? "Checking your photos…" : "Submit for review"}
       </Button>
     </form>
   );
