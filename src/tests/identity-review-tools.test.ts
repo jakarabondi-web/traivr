@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { findIssuingCountry } from "@/lib/identity/review/countries";
 import { documentNumberHash } from "@/lib/identity/review/document-hash";
 import { findDates, matchName, mrzCheckDigit, readPassportZone, suggestDocumentNumber, suggestExpiry } from "@/lib/identity/review/document-text";
 import { faceAdvice, photoQuality, uprightScore } from "@/lib/identity/review/face-score";
@@ -36,6 +37,15 @@ describe("dates and numbers", () => {
   it("only offers a number that is labelled as one", () => {
     expect(suggestDocumentNumber("ID NUMBER: 23456789", null)).toBe("23456789");
     expect(suggestDocumentNumber("SERIAL 23456789", null)).toBeNull();
+  });
+});
+
+describe("issuing country", () => {
+  it("reads the country, but won't guess between two", () => {
+    expect(findIssuingCountry("JAMHURI YA KENYA\nREPUBLIC OF KENYA")).toBe("KE");
+    expect(findIssuingCountry("FEDERAL REPUBLIC OF NIGERIA")).toBe("NG");
+    expect(findIssuingCountry("REPUBLIC OF KENYA\nPLACE OF BIRTH: UGANDA")).toBeNull();
+    expect(findIssuingCountry("KENYATTA AVENUE")).toBeNull();
   });
 });
 

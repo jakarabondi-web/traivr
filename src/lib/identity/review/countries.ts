@@ -8,3 +8,16 @@ export const ISSUING_COUNTRIES = CODES.map((code) => ({ code, name: names.of(cod
   a.name.localeCompare(b.name)
 );
 export const ISSUING_COUNTRY_CODES = new Set(CODES);
+
+const plain = (s: string) =>
+  s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z]+/g, " ").trim();
+
+/**
+ * The issuing country, when exactly one is named on the ID. Two or more (a
+ * birthplace, say) is a guess, so it is left for the trainer to choose.
+ */
+export function findIssuingCountry(text: string): string | null {
+  const page = ` ${plain(text)} `;
+  const found = ISSUING_COUNTRIES.filter((c) => page.includes(` ${plain(c.name)} `));
+  return found.length === 1 ? found[0]!.code : null;
+}
