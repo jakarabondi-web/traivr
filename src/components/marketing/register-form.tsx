@@ -271,6 +271,10 @@ export function RegisterForm({ defaultRole }: { defaultRole: Role }) {
                       I have read and agree to the{" "}
                       <Link href="/legal/terms" className="font-medium text-foreground underline" target="_blank">
                         Independent Contractor Agreement and Terms of Service
+                      </Link>{" "}
+                      and the{" "}
+                      <Link href="/legal/privacy" className="font-medium text-foreground underline" target="_blank">
+                        Privacy Policy
                       </Link>
                       . I understand I am engaged as an independent contractor, not an employee, and am
                       responsible for my own taxes and work arrangements.

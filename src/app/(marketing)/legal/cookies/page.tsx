@@ -1,25 +1,64 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
+import { LegalDocument, LegalTable, type LegalSection } from "@/components/marketing/legal-document";
 import { brand } from "@/config/brand";
-import { MarketingPageHero } from "@/components/marketing/page-hero";
 
 export const metadata: Metadata = {
-  title: "Cookie preferences",
-  description: "How Traivr uses cookies, and how to manage your cookie preferences on traivr.com.",
+  title: "Cookie policy",
+  description: "The few cookies Traivr uses, all needed to sign you in and keep your account safe. No advertising or tracking cookies.",
 };
 
+// True only while no analytics or advertising script is installed. Adding one
+// means updating this page and asking visitors for consent first.
+const SECTIONS: LegalSection[] = [
+  {
+    id: "short", title: "The short version",
+    body: <p>{brand.name} uses cookies only to sign you in and keep your account safe. We don&apos;t use advertising, tracking or analytics cookies. That&apos;s why you don&apos;t see a cookie banner here: there is nothing optional to accept or refuse.</p>,
+  },
+  {
+    id: "cookies", title: "Cookies we use",
+    body: (
+      <>
+        <p>Cookies are small files a site stores in your browser. Names can start with “__Secure-” or “__Host-”.</p>
+        <LegalTable
+          head={["Cookie", "What it does", "How long it lasts"]}
+          rows={[
+            ["authjs.session-token", "Keeps you signed in", "Up to 8 hours after you were last active"],
+            ["authjs.csrf-token", "Stops other sites from submitting forms as you", "Until you close your browser"],
+            ["authjs.callback-url", "Returns you to the page you wanted after signing in", "Until you close your browser"],
+            ["Temporary sign-in cookies", "Protect sign-in with Google or your company's login", "A few minutes"],
+          ]}
+        />
+      </>
+    ),
+  },
+  {
+    id: "storage", title: "Other things saved in your browser",
+    body: (
+      <>
+        <ul>
+          <li><strong>Light or dark mode,</strong> so the site looks the way you chose.</li>
+          <li><strong>Unfinished task answers,</strong> so you don&apos;t lose work if the page closes. They are removed when you submit.</li>
+        </ul>
+        <p>These stay on your device until you clear them.</p>
+      </>
+    ),
+  },
+  {
+    id: "google", title: "Signing in with Google",
+    body: <p>If you choose “Continue with Google”, you go to Google&apos;s own page, where Google sets its own cookies under its own policy.</p>,
+  },
+  {
+    id: "control", title: "How to remove them",
+    body: <p>You can delete or block cookies in your browser&apos;s settings. If you block ours, you won&apos;t be able to sign in, but you can still read our public pages.</p>,
+  },
+  {
+    id: "changes", title: "Changes",
+    body: <p>If we ever want to use optional cookies, we&apos;ll update this page and ask you first. Questions: <a href={`mailto:${brand.supportEmail}`}>{brand.supportEmail}</a>. Our <Link href="/legal/privacy">privacy policy</Link> covers everything else.</p>,
+  },
+];
+
 export default function CookiesPage() {
-  return (
-    <>
-      <MarketingPageHero eyebrow="Legal" title="Cookie preferences" />
-      <section className="py-16">
-        <div className="mx-auto max-w-3xl space-y-4 px-4 text-sm text-muted-foreground sm:px-6 lg:px-8">
-          <p>
-            This page is a placeholder for {brand.legalName}&apos;s cookie policy and preference center. Replace with
-            a real consent-management integration before launch.
-          </p>
-        </div>
-      </section>
-    </>
-  );
+  return <LegalDocument title="Cookie policy" summary="Only what's needed to sign you in. No advertising or tracking." sections={SECTIONS} />;
 }

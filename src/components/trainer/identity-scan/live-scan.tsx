@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { CheckCircle2, CreditCard, Loader2, ScanFace, ScanLine, ShieldCheck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -162,7 +163,8 @@ export function LiveScan({ turns, code, countries }: { turns: Turn[]; code: stri
             <Checkbox checked={consented} onCheckedChange={(v) => setConsented(v === true)} className="mt-0.5" />
             <span>
               I agree to my ID and face being scanned and compared by software to verify my identity. Face data isn&apos;t kept.
-              The result stays, with a scrambled code of my ID number so one ID can&apos;t be used on two accounts.
+              The result stays, with a scrambled code of my ID number so one ID can&apos;t be used on two accounts.{" "}
+              <Link href="/legal/privacy#identity" target="_blank" className="font-medium underline">How we handle ID and face checks</Link>
             </span>
           </Label>
 

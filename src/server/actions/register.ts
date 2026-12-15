@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { headers } from "next/headers";
 
+import { LEGAL_VERSION } from "@/config/legal";
 import { prisma } from "@/lib/db/prisma";
 import { checkRateLimit, clientIpFrom } from "@/lib/security/rate-limit";
 import type { GlobalRole } from "@/lib/permissions/roles";
@@ -107,11 +108,11 @@ export async function registerUser(_prev: RegisterState, formData: FormData): Pr
       ...(role === "TRAINER" ? { trainerProfile: { create: {} } } : {}),
       consentRecords: {
         create: [
-          { type: "terms_of_service", version: "v1" },
+          { type: "terms_of_service", version: LEGAL_VERSION },
           // Trainers are independent contractors, not employees — that
           // consent is distinct from the general platform terms and is
           // recorded separately so it's independently auditable.
-          ...(role === "TRAINER" ? [{ type: "independent_contractor_agreement", version: "v1" }] : []),
+          ...(role === "TRAINER" ? [{ type: "independent_contractor_agreement", version: LEGAL_VERSION }] : []),
         ],
       },
     },
