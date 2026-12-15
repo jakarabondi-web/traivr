@@ -16,12 +16,25 @@ export function appendDetails(data: FormData, d: IdDetails) {
   data.set("noExpiry", d.noExpiry ? "true" : "false");
 }
 
-export function DetailsFields({ value, onChange, countries }: { value: IdDetails; onChange: (d: IdDetails) => void; countries: Array<{ code: string; name: string }> }) {
+export function DetailsFields({ value, onChange, countries, numberChoices = [] }: { value: IdDetails; onChange: (d: IdDetails) => void; countries: Array<{ code: string; name: string }>; numberChoices?: string[] }) {
   return (
     <div className="space-y-4">
       <div className="space-y-1.5">
         <Label htmlFor="manual-number">ID number, exactly as printed</Label>
         <Input id="manual-number" required autoComplete="off" autoCapitalize="characters" value={value.number} onChange={(e) => onChange({ ...value, number: e.target.value })} />
+        {numberChoices.length > 0 ? (
+          <div className="space-y-1.5">
+            <p className="text-sm text-muted-foreground">We found these. Tap your ID number:</p>
+            <div className="flex flex-wrap gap-2">
+              {numberChoices.map((n) => (
+                <button key={n} type="button" aria-pressed={value.number === n} onClick={() => onChange({ ...value, number: n })}
+                  className={`min-h-11 rounded-full border px-4 font-mono text-sm font-semibold ${value.number === n ? "border-primary bg-primary/10" : "border-border"}`}>
+                  {n}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="manual-expires">Expiry date</Label>

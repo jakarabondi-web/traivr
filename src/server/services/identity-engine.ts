@@ -4,6 +4,9 @@ import type { Sharp } from "sharp";
 
 import { headYaw, TURNED_YAW_CHECK } from "@/lib/identity/review/camera-guides";
 import type { Turn } from "@/lib/identity/review/liveness";
+import type { IdFields } from "@/lib/identity/review/id-fields";
+import type { PrintedLine } from "@/lib/identity/review/printed-lines";
+import { readIdentityPrint } from "@/server/services/identity-ocr";
 import { photoQuality, uprightScore, type PhotoQuality } from "@/lib/identity/review/face-score";
 
 /**
@@ -224,51 +227,36 @@ export type PrintedWord = { text: string; x0: number; y0: number; x1: number; y1
 export type DocumentReading = {
   text: string;
   rotation: number;
-  /** Where each word sits, as fractions of the upright picture. */
+  fields: IdFields;
+  /** Where each detail sits, as fractions of the upright picture. */
   words: PrintedWord[];
+  number: PrintedWord | null;
+  expires: PrintedWord | null;
 };
 
-/** Reads the ID's text, trying other turns until `score` reaches 2. */
-export function readDocument(
-  document: Buffer,
-  firstTurn: number,
-  score: (text: string) => number
-): Promise<DocumentReading> {
-  return inTurn(async () => {
-    const { createWorker } = await import("tesseract.js");
-    const worker = await createWorker("eng", 1, {
-      langPath: join(modules, "@tesseract.js-data/eng/4.0.0_best_int"),
-      cacheMethod: "none",
-      gzip: true,
-    });
-    try {
-      let best: DocumentReading & { score: number } = { text: "", rotation: firstTurn, words: [], score: -1 };
-      for (const step of [0, 90, 270, 180]) {
-        const rotation = (firstTurn + step) % 360;
-        const { data: image, info } = await (await open(document, rotation, 2000))
-          .png({ compressionLevel: 1 })
-          .toBuffer({ resolveWithObject: true });
-        const { data } = await worker.recognize(image, {}, { text: true, blocks: true });
-        const s = score(data.text);
-        if (s > best.score) {
-          const words = (data.blocks ?? [])
-            .flatMap((b) => b.paragraphs)
-            .flatMap((p) => p.lines)
-            .flatMap((l) => l.words)
-            .map((w) => ({
-              text: w.text,
-              x0: w.bbox.x0 / info.width,
-              y0: w.bbox.y0 / info.height,
-              x1: w.bbox.x1 / info.width,
-              y1: w.bbox.y1 / info.height,
-            }));
-          best = { text: data.text, rotation, words, score: s };
-        }
-        if (best.score >= 2) break;
-      }
-      return { text: best.text, rotation: best.rotation, words: best.words };
-    } finally {
-      await worker.terminate();
-    }
-  });
+/** Reads the print on an ID, whichever way up the photo is. Not queued with the face work: people are watching this one. */
+export async function readDocument(document: Buffer): Promise<DocumentReading> {
+  const photo = await pixels(document, 0, 2400);
+  const { lines, rotation, fields } = await readIdentityPrint({ data: photo.data, width: photo.width, height: photo.height });
+
+  const turned = rotation % 180 !== 0;
+  const W = turned ? photo.height : photo.width;
+  const H = turned ? photo.width : photo.height;
+  const place = (l: PrintedLine): PrintedWord => {
+    const { cx, cy, w, h, angle } = l.box;
+    const x = ({ 0: cx, 90: photo.height - cy, 180: photo.width - cx, 270: cy } as Record<number, number>)[rotation]!;
+    const y = ({ 0: cy, 90: cx, 180: photo.height - cy, 270: photo.width - cx } as Record<number, number>)[rotation]!;
+    const a = angle + (rotation * Math.PI) / 180;
+    const halfW = (Math.abs(Math.cos(a)) * w + Math.abs(Math.sin(a)) * h) / 2;
+    const halfH = (Math.abs(Math.sin(a)) * w + Math.abs(Math.cos(a)) * h) / 2;
+    return { text: l.text, x0: (x - halfW) / W, x1: (x + halfW) / W, y0: (y - halfH) / H, y1: (y + halfH) / H };
+  };
+  return {
+    text: lines.map((l) => l.text).join("\n"),
+    rotation,
+    fields,
+    words: lines.map(place),
+    number: fields.from.number ? place(fields.from.number) : null,
+    expires: fields.from.expires ? place(fields.from.expires) : null,
+  };
 }

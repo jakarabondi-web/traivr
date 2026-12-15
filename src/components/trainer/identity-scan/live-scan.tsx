@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import type { Turn } from "@/lib/identity/review/liveness";
 import { cn } from "@/lib/utils/cn";
 import { fileToPhoto } from "@/lib/utils/to-photo";
-import { scanIdentityDocument, type ScannedDetails } from "@/server/actions/identity-scan";
+import { prepareScanner, scanIdentityDocument, type ScannedDetails } from "@/server/actions/identity-scan";
 import { IDENTITY_DOCUMENTS, type IdentityDocument } from "@/lib/identity/review/documents";
 import { submitManualVerificationAction } from "@/server/actions/manual-verification";
 import type { CameraProblem } from "./camera";
@@ -29,7 +29,9 @@ const STEPS: Array<[Step[], string]> = [
   [["face"], "Your face"],
   [["sending", "retake", "done"], "Finish"],
 ];
-const UNREAD: ScannedDetails = { country: null, number: null, expires: null, rotation: 0, boxes: [], nameFound: false };
+const UNREAD: ScannedDetails = { country: null, number: null, expires: null, rotation: 0, boxes: [], nameFound: false, noExpiry: false, numberChoices: [] };
+/** Past this, they fill the form in themselves instead of watching a spinner. */
+const READ_LIMIT_MS = 20_000;
 
 type Shot = { file: File; url: string; scanned: boolean };
 
@@ -73,10 +75,13 @@ export function LiveScan({ turns, code, countries }: { turns: Turn[]; code: stri
     void faceTracker().catch(() => {});
     const data = new FormData();
     data.set("document", file);
-    const found = await scanIdentityDocument(data).catch(() => UNREAD);
+    const found = await Promise.race([
+      scanIdentityDocument(data).catch(() => UNREAD),
+      new Promise<ScannedDetails>((done) => setTimeout(() => done(UNREAD), READ_LIMIT_MS)),
+    ]);
     // A newer photo was chosen while this one was being read.
     if (turn !== latest.current) return;
-    setDetails({ country: found.country ?? "", number: found.number ?? "", expires: found.expires ?? "", noExpiry: false });
+    setDetails({ country: found.country ?? "", number: found.number ?? "", expires: found.expires ?? "", noExpiry: found.noExpiry });
     setReading(found);
   }, []);
 
@@ -161,7 +166,7 @@ export function LiveScan({ turns, code, countries }: { turns: Turn[]; code: stri
             </span>
           </Label>
 
-          <Button type="button" variant="violet" className="h-12 w-full" disabled={!consented} onClick={() => setStep("document")}>
+          <Button type="button" variant="violet" className="h-12 w-full" disabled={!consented} onClick={() => { void prepareScanner().catch(() => {}); setStep("document"); }}>
             <ScanLine className="size-4" /> Start
           </Button>
           <PhoneHandoff />
@@ -189,7 +194,7 @@ export function LiveScan({ turns, code, countries }: { turns: Turn[]; code: stri
                 {!reading.nameFound ? <p className="text-sm text-warning-foreground">We couldn&apos;t find your account name on this ID. Check the photo is clear and it&apos;s your own ID.</p> : null}
               </div>
               {warning ? <p role="status" className="rounded-lg bg-warning/10 p-3 text-sm">{warning} Taking it again will avoid a delay.</p> : null}
-              <DetailsFields value={details} onChange={setDetails} countries={countries} />
+              <DetailsFields value={details} onChange={setDetails} countries={countries} numberChoices={reading.numberChoices} />
               <div className="flex gap-2">
                 <Button type="button" variant="outline" className="h-12" onClick={() => setStep("document")}>Retake</Button>
                 <Button type="button" variant="violet" className="h-12 flex-1" disabled={!detailsComplete(details)} onClick={() => afterId(back !== null)}>These are right</Button>

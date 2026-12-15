@@ -57,13 +57,15 @@ const securityHeaders = [
 const identityEngineFiles = [
   "./node_modules/@vladmandic/face-api/model/{ssd_mobilenetv1,face_landmark_68,face_recognition}_model*",
   "./node_modules/@tensorflow/tfjs-backend-wasm/dist/*.wasm",
-  "./node_modules/@tesseract.js-data/eng/4.0.0_best_int/*",
-  "./node_modules/tesseract.js/src/**/*",
-  "./node_modules/tesseract.js-core/tesseract-core{,-simd,-relaxedsimd}-lstm.{js,wasm}",
+  // The ID reader: its models, the native engine, and the portable one it falls back to.
+  "./models/ocr/*",
+  "./node_modules/onnxruntime-node/bin/napi-v*/linux/x64/{libonnxruntime.so.1,onnxruntime_binding.node}",
+  "./node_modules/onnxruntime-web/dist/ort.node.min.*js",
+  "./node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.{mjs,wasm}",
 ];
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["@vladmandic/face-api", "@tensorflow/tfjs", "@tensorflow/tfjs-backend-wasm", "tesseract.js", "sharp"],
+  serverExternalPackages: ["@vladmandic/face-api", "@tensorflow/tfjs", "@tensorflow/tfjs-backend-wasm", "onnxruntime-node", "onnxruntime-web", "sharp"],
   outputFileTracingIncludes: {
     "/trainer/verification": identityEngineFiles,
     "/admin/identity": identityEngineFiles,
@@ -71,6 +73,20 @@ const nextConfig: NextConfig = {
   // The ID photos and face scan, shrunk in the browser first. Vercel itself refuses
   // anything over 4.5MB, so a higher number here would not help.
   experimental: { serverActions: { bodySizeLimit: "4mb" } },
+  // Never needed at run time; they only use up the 250MB a function may hold.
+  outputFileTracingExcludes: {
+    "*": [
+      "./node_modules/**/*.map",
+      // Prisma's engines for edge runtimes and other databases; this app uses the native one.
+      "./node_modules/@prisma/client/runtime/*.wasm-base64.*",
+      // Browser builds of the ID reader's fallback engine.
+      "./node_modules/onnxruntime-web/dist/ort.{all,webgl,webgpu,jspi,bundle,wasm,min}*",
+      "./node_modules/onnxruntime-web/dist/ort.{js,mjs}",
+      "./node_modules/onnxruntime-web/dist/*.{jsep,jspi,asyncify}.*",
+      "./node_modules/onnxruntime-node/bin/**/*{cuda,tensorrt}*",
+      "./node_modules/@img/*musl*/**",
+    ],
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

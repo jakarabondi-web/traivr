@@ -6,6 +6,7 @@ import { Camera, Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fileToPhoto, PHOTO_OR_PDF, UnreadableFile } from "@/lib/utils/to-photo";
 import { cn } from "@/lib/utils/cn";
+import { isTouchDevice } from "./camera";
 
 /**
  * Take a photo with the phone's own camera app, or choose a file. The camera
@@ -15,6 +16,7 @@ import { cn } from "@/lib/utils/cn";
 export function PhotoPicker({ facing, onPhoto, maxBytes }: { facing: "environment" | "user"; onPhoto: (photo: File) => void; maxBytes?: number }) {
   const camera = useRef<HTMLInputElement>(null);
   const files = useRef<HTMLInputElement>(null);
+  const touch = isTouchDevice();
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,15 +54,17 @@ export function PhotoPicker({ facing, onPhoto, maxBytes }: { facing: "environmen
     >
       {input(camera, "Take a photo", { accept: "image/*", capture: facing })}
       {input(files, "Upload a file", { accept: PHOTO_OR_PDF })}
-      <div className="grid gap-2 any-pointer-coarse:grid-cols-2">
-        <Button type="button" variant="outline" className="hidden h-12 any-pointer-coarse:inline-flex" disabled={busy} onClick={() => camera.current?.click()}>
-          <Camera className="size-4" /> Take a photo
-        </Button>
+      <div className={cn("grid gap-2", touch && "grid-cols-2")}>
+        {touch ? (
+          <Button type="button" variant="outline" className="h-12" disabled={busy} onClick={() => camera.current?.click()}>
+            <Camera className="size-4" /> Take a photo
+          </Button>
+        ) : null}
         <Button type="button" variant="outline" className="h-12" disabled={busy} onClick={() => files.current?.click()}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} Upload a file
         </Button>
       </div>
-      <p className="hidden text-center text-xs text-muted-foreground pointer-fine:block">You can also drop a photo or PDF here.</p>
+      {touch ? null : <p className="text-center text-xs text-muted-foreground">You can also drop a photo or PDF here.</p>}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     </div>
   );

@@ -4,13 +4,16 @@ import { useEffect, useRef, useState } from "react";
 
 export type CameraProblem = "denied" | "missing" | "busy";
 
+/** The sharpest picture the back camera offers: an ID's print is tiny. */
+const FINE_PRINT = { width: { ideal: 3840 }, height: { ideal: 2160 }, focusMode: { ideal: "continuous" } } as MediaTrackConstraints;
+
 /** Opens a camera for as long as the component is on screen, and always turns it off after. */
 export function useCamera(facing: "environment" | "user") {
   const video = useRef<HTMLVideoElement>(null);
   const [ready, setReady] = useState(false);
   const [problem, setProblem] = useState<CameraProblem | null>(null);
-  /** The phone's flashlight: null when this camera has none we can switch. */
-  const [torch, setTorch] = useState<boolean | null>(null);
+  /** The phone's flashlight: on, off, or null once we know this browser won't switch it. */
+  const [torch, setTorch] = useState<boolean | null>(false);
   const track = useRef<MediaStreamTrack | null>(null);
   /** Cameras that make sense here; more than one means there's something to switch to. */
   const [cameras, setCameras] = useState<string[]>([]);
@@ -24,18 +27,13 @@ export function useCamera(facing: "environment" | "user") {
         if (!navigator.mediaDevices?.getUserMedia) throw new DOMException("", "NotFoundError");
         stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
-          video: { ...(chosen ? { deviceId: { exact: chosen } } : { facingMode: { ideal: facing } }), width: { ideal: 1920 }, height: { ideal: 1080 } },
+          video: { ...(chosen ? { deviceId: { exact: chosen } } : { facingMode: { ideal: facing } }), ...(facing === "environment" ? FINE_PRINT : { width: { ideal: 1920 }, height: { ideal: 1080 } }) },
         });
         if (!live || !video.current) return stream.getTracks().forEach((t) => t.stop());
         video.current.srcObject = stream;
         track.current = stream.getVideoTracks()[0] ?? null;
         await video.current.play();
-        // Asked after playing starts: some phones only report the light then.
-        const can = track.current?.getCapabilities?.() as { torch?: boolean } | undefined;
-        if (live) {
-          setTorch(can?.torch ? false : null);
-          setReady(true);
-        }
+        if (live) setReady(true);
         // Names are only given once the camera is allowed.
         const all = (await navigator.mediaDevices.enumerateDevices?.().catch(() => []))?.filter((d) => d.kind === "videoinput" && d.deviceId) ?? [];
         const wrongWay = facing === "environment" ? /front|user/i : /back|rear|environment/i;
@@ -55,11 +53,14 @@ export function useCamera(facing: "environment" | "user") {
   }, [facing, chosen]);
 
   async function switchTorch(on: boolean) {
+    // Tried for real instead of trusting what the browser reports: some
+    // phones have a light they don't admit to, and others the reverse.
     try {
-      await track.current?.applyConstraints({ advanced: [{ torch: on } as MediaTrackConstraintSet] });
-      setTorch(on);
+      await track.current!.applyConstraints({ advanced: [{ torch: on } as MediaTrackConstraintSet] });
+      const told = track.current!.getCapabilities?.() as { torch?: boolean } | undefined;
+      const now = track.current!.getSettings?.() as { torch?: boolean } | undefined;
+      setTorch(now?.torch === on || told?.torch ? on : null);
     } catch {
-      // It said it had a light but wouldn't switch it; stop offering one.
       setTorch(null);
     }
   }
@@ -69,7 +70,7 @@ export function useCamera(facing: "environment" | "user") {
     const next = cameras[(cameras.findIndex((id) => id === now) + 1) % cameras.length];
     if (!next) return;
     setReady(false);
-    setTorch(null);
+    setTorch(false);
     setChosen(next);
   }
 
@@ -133,3 +134,19 @@ export function loop(step: () => Promise<void> | void, gap: number): () => void 
     live = false;
   };
 }
+
+/** How much fine detail a picture holds. Only good for comparing frames of the same scene. */
+export function detail(canvas: HTMLCanvasElement): number {
+  const small = document.createElement("canvas");
+  const k = Math.min(1, 900 / canvas.width);
+  small.width = Math.round(canvas.width * k);
+  small.height = Math.round(canvas.height * k);
+  small.getContext("2d", { willReadFrequently: true })!.drawImage(canvas, 0, 0, small.width, small.height);
+  const g = greyOf(small);
+  let sum = 0;
+  for (let i = 0; i + small.width + 1 < g.length; i += 2) sum += (g[i]! - g[i + 1]!) ** 2 + (g[i]! - g[i + small.width]!) ** 2;
+  return sum;
+}
+
+/** A phone or tablet. Asked directly because some phones answer the CSS pointer question wrongly. */
+export const isTouchDevice = () => typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;

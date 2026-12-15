@@ -3,7 +3,8 @@ import crypto from "node:crypto";
 import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db/prisma";
-import { findDates, matchName, readPassportZone } from "@/lib/identity/review/document-text";
+import { datesIn } from "@/lib/identity/review/id-fields";
+import { matchName, readPassportZone } from "@/lib/identity/review/document-text";
 import { faceAdvice, type PhotoQuality } from "@/lib/identity/review/face-score";
 import { livenessTurns } from "@/lib/identity/review/liveness";
 import { numberAppears, triageOf, type Precheck } from "@/lib/identity/review/triage";
@@ -91,7 +92,7 @@ export async function runPrecheck(
     const zone = readPassportZone(text);
     return { zone, ...matchName(name, zone ? `${text}\n${zone.names}` : text) };
   };
-  const read = await readDocument(document, faces?.documentRotation ?? 0, (t) => ({ match: 2, partial: 1, none: 0 })[compareName(t).result]).catch(
+  const read = await readDocument(document).catch(
     (err) => {
       console.error("[identity-precheck] text reading failed:", err);
       return null;
@@ -116,10 +117,10 @@ export async function runPrecheck(
     name: readable && match ? match.result : "unreadable",
     missingNames: match?.missing ?? [],
     numberSeen: Boolean(
-      details && read && (numberAppears(details.number, read.text) || (match?.zone && numberAppears(details.number, match.zone.documentNumber)))
+      details && read && (numberAppears(details.number, read.text) || numberAppears(details.number, read.fields.number ?? ""))
     ),
     expirySeen: Boolean(
-      details?.expires && read && (match?.zone?.expires === details.expires || findDates(read.text).includes(details.expires))
+      details?.expires && read && (read.fields.expires === details.expires || [true, false].some((monthFirst) => datesIn(read.text, monthFirst).includes(details.expires!)))
     ),
     noExpiry: details?.expires === null,
     sentAnyway: given?.sentAnyway ?? false,

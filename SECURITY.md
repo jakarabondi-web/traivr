@@ -96,6 +96,8 @@ BIPA scope for as long as the images exist. Two things bound that exposure:
   never describe it as certified, and uploads without a scan never reach the
   quick queue.
 - **The scan that fills in the form stores nothing** (`src/server/actions/identity-scan.ts`).
+  ID text is read on our own server (`src/server/services/identity-ocr.ts`); no
+  photo goes to an outside service.
 - **The photo check at upload is never a hard stop.** The detector misses some
   real faces, so "send them anyway" must stay.
 - **The comparison advises; a person decides.** It is known to be less reliable

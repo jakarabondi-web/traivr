@@ -27,10 +27,12 @@ export function editDistance(a: string, b: string): number {
 export function matchName(accountName: string, documentText: string): { result: NameMatch; missing: string[] } {
   const wanted = words(accountName);
   const found = words(documentText);
+  // Readers sometimes run two names together.
+  const joined = found.join("");
   const missing = wanted.filter((w) => {
     // One misread letter is OCR; on a short name it could be a different name.
     const slack = w.length >= 7 ? 2 : w.length >= 5 ? 1 : 0;
-    return !found.some((f) => editDistance(w, f) <= slack);
+    return !(w.length >= 4 && joined.includes(w)) && !found.some((f) => editDistance(w, f) <= slack);
   });
   if (wanted.length === 0 || missing.length === wanted.length) return { result: "none", missing };
   return { result: missing.length === 0 ? "match" : "partial", missing };

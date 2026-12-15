@@ -1,12 +1,11 @@
 "use server";
 
 import { auth } from "@/lib/auth";
-import { findIssuingCountry } from "@/lib/identity/review/countries";
-import { findDates, matchName, readPassportZone, suggestDocumentNumber, suggestExpiry } from "@/lib/identity/review/document-text";
+import { matchName } from "@/lib/identity/review/document-text";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import { prisma } from "@/lib/db/prisma";
-import { numberAppears } from "@/lib/identity/review/triage";
 import { readDocument, type PrintedWord } from "@/server/services/identity-engine";
+import { warmReader } from "@/server/services/identity-ocr";
 
 export type ScanBox = { field: "name" | "number" | "expires"; x: number; y: number; w: number; h: number };
 
@@ -16,10 +15,14 @@ export type ScannedDetails = { country: string | null; number: string | null; ex
   /** Where each detail was found, as fractions of the upright picture. */
   boxes: ScanBox[];
   nameFound: boolean;
+  /** A kind of ID that prints no expiry date. */
+  noExpiry: boolean;
+  /** Two or three possible numbers, when the card's labels couldn't be read. */
+  numberChoices: string[];
 };
 
 const MAX_BYTES = 4 * 1024 * 1024;
-const NOTHING: ScannedDetails = { country: null, number: null, expires: null, rotation: 0, boxes: [], nameFound: false };
+const NOTHING: ScannedDetails = { country: null, number: null, expires: null, rotation: 0, boxes: [], nameFound: false, noExpiry: false, numberChoices: [] };
 
 /**
  * Reads an ID photo to fill in the form. Nothing is stored or logged: the
@@ -38,29 +41,17 @@ export async function scanIdentityDocument(formData: FormData): Promise<ScannedD
   const user = await prisma.user.findUnique({ where: { id: session.user.id }, select: { firstName: true, lastName: true } });
   const name = `${user?.firstName ?? ""} ${user?.lastName ?? ""}`;
 
-  const read = (text: string) => {
-    const zone = readPassportZone(text);
-    return {
-      country: findIssuingCountry(text),
-      number: suggestDocumentNumber(text, zone),
-      expires: suggestExpiry(text, zone),
-    };
-  };
-  // Upright text shows itself by containing the details or the person's name.
-  const score = (text: string) => {
-    const found = read(text);
-    const details = Number(Boolean(found.number)) + Number(Boolean(found.expires));
-    return details + ({ match: 1, partial: 0.5, none: 0 } as const)[matchName(name, text).result];
-  };
-
   try {
-    const { text, rotation, words } = await readDocument(Buffer.from(await photo.arrayBuffer()), 0, score);
-    const found = read(text);
+    const { text, rotation, words, fields, number, expires } = await readDocument(Buffer.from(await photo.arrayBuffer()));
     return {
-      ...found,
+      country: fields.country,
+      number: fields.number,
+      expires: fields.expires,
+      noExpiry: fields.noExpiry,
+      numberChoices: fields.numberChoices,
       rotation,
       nameFound: matchName(name, text).result === "match",
-      boxes: locate(words, { name, number: found.number, expires: found.expires }),
+      boxes: [...nameBox(words, name), ...box("number", number), ...box("expires", expires)],
     };
   } catch (err) {
     console.error("[identity-scan] could not read ID:", err instanceof Error ? err.message : "unknown error");
@@ -68,20 +59,24 @@ export async function scanIdentityDocument(formData: FormData): Promise<ScannedD
   }
 }
 
-/** Finds the printed words behind each detail, to show the trainer what was read. */
-function locate(words: PrintedWord[], want: { name: string; number: string | null; expires: string | null }): ScanBox[] {
-  const around = (field: ScanBox["field"], hits: PrintedWord[]): ScanBox[] => {
-    if (hits.length === 0) return [];
-    const x = Math.min(...hits.map((w) => w.x0));
-    const y = Math.min(...hits.map((w) => w.y0));
-    return [{ field, x, y, w: Math.max(...hits.map((w) => w.x1)) - x, h: Math.max(...hits.map((w) => w.y1)) - y }];
-  };
-  const names = words.filter((w) => w.text.length > 1 && want.name.trim().split(/\s+/).some((n) => matchName(n, w.text).result === "match"));
-  // Names repeat on some IDs; box only the first line they appear on.
-  const line = names[0] ? names.filter((w) => Math.abs(w.y0 - names[0]!.y0) < 0.04) : [];
-  return [
-    ...around("name", line),
-    ...around("number", words.filter((w) => want.number && numberAppears(want.number, w.text)).slice(0, 1)),
-    ...around("expires", words.filter((w) => want.expires && findDates(w.text).includes(want.expires)).slice(0, 1)),
-  ];
+/** Starts the reader while the trainer is still lining up their ID, so the first scan isn't the slow one. */
+export async function prepareScanner(): Promise<void> {
+  const session = await auth();
+  if (!session?.user) return;
+  await warmReader().catch((err) => console.error("[identity-scan] reader didn't start:", err instanceof Error ? err.message : err));
+}
+
+const box = (field: ScanBox["field"], at: PrintedWord | null): ScanBox[] => (at ? [{ field, x: at.x0, y: at.y0, w: at.x1 - at.x0, h: at.y1 - at.y0 }] : []);
+
+/** The line, or neighbouring lines, showing the person's name. */
+function nameBox(lines: PrintedWord[], name: string): ScanBox[] {
+  const parts = name.trim().split(/\s+/);
+  const hits = lines.filter((l) => parts.some((n) => n.length > 1 && matchName(n, l.text).result === "match")).sort((a, b) => a.y0 - b.y0);
+  const first = hits[0];
+  if (!first) return [];
+  // Surname and given names often sit one under the other.
+  const block = hits.filter((l) => l.y0 - first.y1 < (first.y1 - first.y0) * 4 && Math.abs(l.x0 - first.x0) < 0.2).slice(0, 3);
+  const x0 = Math.min(...block.map((l) => l.x0));
+  const y0 = Math.min(...block.map((l) => l.y0));
+  return box("name", { text: "", x0, y0, x1: Math.max(...block.map((l) => l.x1)), y1: Math.max(...block.map((l) => l.y1)) });
 }
