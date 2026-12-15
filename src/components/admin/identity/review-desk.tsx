@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from "lucide-react";
 
 import { FaceCompare } from "@/components/admin/identity/face-compare";
+import { TurnFrames } from "@/components/admin/identity/turn-frames";
 import { PhotoViewer } from "@/components/admin/identity/photo-viewer";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -64,13 +65,16 @@ export function ReviewDesk(props: {
   code: string;
   documentUrl: string | null;
   selfieUrl: string | null;
+  /** Head-turn frames from a live scan. Empty when photos were uploaded. */
+  turnFrames: Array<{ url: string; turn: "left" | "right" }>;
   countries: Array<{ code: string; name: string }>;
   /** What the trainer typed about their ID. */
   details: { country: string; number: string; expires: string | null } | null;
   /** Results already worked out on the server; without them this screen checks the photos itself. */
   prepared: { precheck: Precheck; documentFaceUrl: string | null; selfieFaceUrl: string | null } | null;
 }) {
-  const { details, prepared } = props;
+  const { details, prepared, turnFrames } = props;
+  const live = turnFrames.length > 0;
   const { userId, name, code, documentUrl, selfieUrl } = props;
   const router = useRouter();
   const [photos, setPhotos] = useState<Load<{ doc: HTMLImageElement; selfie: HTMLImageElement }>>({ state: "working" });
@@ -271,7 +275,7 @@ export function ReviewDesk(props: {
   const checkLabels = [
     <>The name on the ID is <strong>{name}</strong></>,
     <>It&apos;s the same person in both photos</>,
-    <>The paper in the selfie shows <strong className="font-mono">{code}</strong></>,
+    live ? <>The head-turn photos show the same person, in front of a camera</> : <>The paper in the selfie shows <strong className="font-mono">{code}</strong></>,
     <>The ID looks real and hasn&apos;t been edited</>,
   ];
 
@@ -313,7 +317,11 @@ export function ReviewDesk(props: {
                 ) : null}
                 {view === "selfie" ? (
                   <div className="space-y-3">
-                    <p className="text-sm">The paper should show <strong className="font-mono text-lg">{code}</strong></p>
+                    {live ? (
+                      <TurnFrames frames={turnFrames} />
+                    ) : (
+                      <p className="text-sm">The paper should show <strong className="font-mono text-lg">{code}</strong></p>
+                    )}
                     <PhotoViewer photo={photos.value.selfie} label="Selfie" />
                   </div>
                 ) : null}
@@ -334,6 +342,10 @@ export function ReviewDesk(props: {
               {face && !face.documentFace ? <Finding tone="warn" title="No face found on the ID" /> : null}
               {face && !face.selfieFace ? <Finding tone="warn" title="No face found in the selfie" /> : null}
               {face && face.selfieFaces > 1 ? <Finding tone="warn" title="More than one person in the selfie" /> : null}
+
+              {prepared?.precheck.live === true ? <Finding tone="good" title="Live face scan passed" detail="They turned their head the way we asked." /> : null}
+              {prepared?.precheck.live === false ? <Finding tone="warn" title="The head turns weren't confirmed" detail="Check the face-scan photos in the Selfie tab." /> : null}
+              {!live ? <Finding tone="info" title="Photos were uploaded, not scanned live" detail="Take extra care with the code on the paper." /> : null}
 
               {text.state === "working" ? <Finding tone="working" title="Reading the ID…" /> : null}
               {text.state === "failed" || (text.state === "done" && !text.value.readable) ? (
@@ -375,7 +387,7 @@ export function ReviewDesk(props: {
               <Input id="id-number" value={number} autoComplete="off" autoCapitalize="characters"
                 onChange={(e) => { touched.current.number = true; setNumberSuggested(false); setNumber(e.target.value); }} />
               <p className="text-xs text-muted-foreground">
-                {numberSuggested ? "Read from the photo. Check it against the ID. " : details ? "Typed by the trainer. Check it against the ID. " : ""}Saved only as a scrambled code.
+                {numberSuggested ? "Read from the photo. Check it against the ID. " : details ? "Given by the trainer. Check it against the ID. " : ""}Saved only as a scrambled code.
               </p>
             </div>
             <div className="space-y-1.5">

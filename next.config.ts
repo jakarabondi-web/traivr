@@ -45,9 +45,10 @@ const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  // No page in the app uses camera/microphone/geolocation/FLoC, so deny the
-  // whole set rather than enumerating.
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), browsing-topics=()" },
+  // The camera is for the live ID scan only; the browser still asks first.
+  // Allowed site-wide because this header is fixed by whichever page loaded
+  // first: someone arriving through /login would otherwise be blocked.
+  { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), browsing-topics=()" },
   { key: "X-DNS-Prefetch-Control", value: "on" },
 ];
 

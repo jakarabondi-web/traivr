@@ -17,6 +17,8 @@ export type Precheck = {
   noExpiry: boolean;
   /** The trainer was asked for better photos and sent these anyway. */
   sentAnyway: boolean;
+  /** Live scans: were the head turns confirmed? Null for uploaded photos. */
+  live: boolean | null;
 };
 
 export type Triage = "READY" | "LOOK" | "PROBLEM";
@@ -36,6 +38,8 @@ export function concerns(p: Precheck): string[] {
   if (p.name !== "unreadable" && !p.noExpiry && !p.expirySeen) out.push("Expiry date not found in photo");
   if (p.documentIssue) out.push(`ID photo ${p.documentIssue}`);
   if (p.selfieIssue) out.push(`Selfie ${p.selfieIssue}`);
+  if (p.live === false) out.push("Head turns not confirmed");
+  else if (p.live !== true) out.push("Photos uploaded, not scanned live");
   if (p.sentAnyway && out.length === 0) out.push("Sent after a photo warning");
   return out;
 }

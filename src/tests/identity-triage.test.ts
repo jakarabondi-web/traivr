@@ -4,7 +4,7 @@ import { concerns, numberAppears, triageOf, type Precheck } from "@/lib/identity
 
 const good: Precheck = {
   face: "alike", distance: 0.3, documentRotation: 0, documentFaces: 1, selfieFaces: 1, documentIssue: null, selfieIssue: null,
-  name: "match", missingNames: [], numberSeen: true, expirySeen: true, noExpiry: false, sentAnyway: false,
+  name: "match", missingNames: [], numberSeen: true, expirySeen: true, noExpiry: false, sentAnyway: false, live: true,
 };
 
 describe("triage", () => {
@@ -12,7 +12,7 @@ describe("triage", () => {
     expect(triageOf(good, false)).toBe("READY");
     const flaws: Partial<Precheck>[] = [
       { face: "unclear" }, { face: "different" }, { face: "unavailable" }, { selfieFaces: 2 }, { name: "partial" }, { name: "none" },
-      { name: "unreadable" }, { numberSeen: false }, { expirySeen: false }, { documentIssue: "looks blurry" }, { selfieIssue: "is very dark" }, { sentAnyway: true },
+      { name: "unreadable" }, { numberSeen: false }, { expirySeen: false }, { documentIssue: "looks blurry" }, { selfieIssue: "is very dark" }, { sentAnyway: true }, { live: false }, { live: null },
     ];
     for (const flaw of flaws) {
       expect(triageOf({ ...good, ...flaw }, false), JSON.stringify(flaw)).toBe("LOOK");

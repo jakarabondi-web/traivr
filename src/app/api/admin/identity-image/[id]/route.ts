@@ -17,7 +17,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   // Only photos attached to a submission still waiting for a decision.
   const pending = await prisma.identityVerification.findFirst({
-    where: { status: "PENDING", provider: "manual", OR: [{ documentAssetId: id }, { selfieAssetId: id }, { documentFaceAssetId: id }, { selfieFaceAssetId: id }] },
+    where: { status: "PENDING", provider: "manual", OR: [{ documentAssetId: id }, { selfieAssetId: id }, { documentFaceAssetId: id }, { selfieFaceAssetId: id }, { livenessAssetIds: { has: id } }] },
     select: { id: true },
   });
   const asset = pending ? await prisma.fileAsset.findUnique({ where: { id } }) : null;

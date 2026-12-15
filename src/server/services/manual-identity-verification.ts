@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db/prisma";
 import { documentNumberHash } from "@/lib/identity/review/document-hash";
+import { livenessTurns } from "@/lib/identity/review/liveness";
 import { analyseFaces } from "@/server/services/identity-engine";
 import { retakeAdvice, runPrecheck, sealDetails, type SubmittedDetails } from "@/server/services/identity-precheck";
 import {
@@ -53,6 +54,8 @@ export async function submitManualVerification(params: {
   email: string;
   documentFile: File;
   selfieFile: File;
+  /** Head-turn frames from a live scan, in the order asked. Empty for uploads. */
+  turnFiles: File[];
   details: SubmittedDetails;
   /** The trainer was asked for better photos and chose to send these. */
   sendAnyway: boolean;
@@ -89,13 +92,22 @@ export async function submitManualVerification(params: {
     params.selfieFile.arrayBuffer().then((b) => Buffer.from(b)),
   ]);
 
+  const asked = livenessTurns(params.userId, existing && !simulated && !expired ? existing.attempts : 0);
+  const live = params.turnFiles.length > 0;
+  if (live && params.turnFiles.length !== asked.length) throw new ManualVerificationError("The face scan didn't finish. Please scan again.");
+  params.turnFiles.forEach((f) => validateImage("Face scan", f));
+  const turnBuffers = await Promise.all(params.turnFiles.map(async (f) => Buffer.from(await f.arrayBuffer())));
+  turnBuffers.forEach((b) => assertImageBytes("Face scan", b));
+
   assertImageBytes("ID photo", documentBuffer);
   assertImageBytes("Selfie", selfieBuffer);
 
   // Look at the photos before accepting them, so a bad one is fixed now rather
   // than after a reviewer's wait. If the check itself breaks, accept them: a
   // person will look either way.
-  const faces = await analyseFaces(documentBuffer, selfieBuffer).catch((err) => {
+  const faces = await analyseFaces(documentBuffer, selfieBuffer, {
+    turns: turnBuffers.map((photo, i) => ({ photo, turn: asked[i]! })),
+  }).catch((err) => {
     console.error("[manual-identity] photo check unavailable:", err);
     return null;
   });
@@ -108,14 +120,17 @@ export async function submitManualVerification(params: {
   const documentKey = `identity-verification/${params.userId}/${stamp}-document`;
   const selfieKey = `identity-verification/${params.userId}/${stamp}-selfie`;
 
+  const turnKeys = turnBuffers.map((_, i) => `identity-verification/${params.userId}/${stamp}-turn${i}`);
+
   const bucket = currentBucket();
   const discard = () =>
-    Promise.all([documentKey, selfieKey].map((k) => removePrivateFile({ bucket, key: k }).catch(() => {})));
+    Promise.all([documentKey, selfieKey, ...turnKeys].map((k) => removePrivateFile({ bucket, key: k }).catch(() => {})));
 
   try {
     await Promise.all([
       storePrivateFile({ key: documentKey, body: documentBuffer, contentType: params.documentFile.type }),
       storePrivateFile({ key: selfieKey, body: selfieBuffer, contentType: params.selfieFile.type }),
+      ...turnKeys.map((key, i) => storePrivateFile({ key, body: turnBuffers[i]!, contentType: params.turnFiles[i]!.type })),
     ]);
   } catch (err) {
     console.error("[manual-identity] upload failed:", err);
@@ -132,6 +147,15 @@ export async function submitManualVerification(params: {
         data: { ownerId: params.userId, bucket, key: selfieKey, contentType: params.selfieFile.type, sizeBytes: params.selfieFile.size },
       }),
     ]);
+
+    const livenessAssetIds: string[] = [];
+    for (const [i, key] of turnKeys.entries()) {
+      const asset = await tx.fileAsset.create({
+        data: { ownerId: params.userId, bucket, key, contentType: params.turnFiles[i]!.type, sizeBytes: turnBuffers[i]!.length },
+      });
+      livenessAssetIds.push(asset.id);
+    }
+    const capture = { captureMethod: live ? "LIVE" : "UPLOAD", livenessAssetIds };
 
     await tx.consentRecord.create({
       data: {
@@ -154,6 +178,7 @@ export async function submitManualVerification(params: {
         submittedAt: new Date(),
         submittedDetails: sealDetails(params.details),
         documentNumberHash: documentNumberHash(params.details.country, params.details.number),
+        ...capture,
       },
       update: {
         status: "PENDING",
@@ -178,6 +203,7 @@ export async function submitManualVerification(params: {
         notes: null,
         submittedDetails: sealDetails(params.details),
         documentNumberHash: documentNumberHash(params.details.country, params.details.number),
+        ...capture,
         triage: null,
         precheck: Prisma.DbNull,
         precheckedAt: null,

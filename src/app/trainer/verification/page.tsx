@@ -8,6 +8,7 @@ import { isDisallowedSimulatedIdentity, simulationsAllowed } from "@/lib/simulat
 import { getIdentityProvider } from "@/lib/identity";
 import { isPrivateStorageAvailable } from "@/lib/storage/private-files";
 import { ISSUING_COUNTRIES } from "@/lib/identity/review/countries";
+import { livenessTurns } from "@/lib/identity/review/liveness";
 import { selfieCode } from "@/lib/identity/selfie-code";
 import { credentialExpiryStatus, daysUntil } from "@/lib/utils/credential-expiry";
 import { PageHeader } from "@/components/shared/page-header";
@@ -16,7 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import {
   VerificationStarter,
   VerificationRefresher,
-  ManualVerificationUpload,
+  IdentityCapture,
 } from "@/components/trainer/verification-panel";
 
 // Photo checks run in the submit action and just after it.
@@ -42,6 +43,7 @@ export default async function VerificationPage() {
   const mocked = provider.isMocked();
   const manualAvailable = isPrivateStorageAvailable();
   const expired = record?.status === "VERIFIED" && credentialExpiryStatus(record.expiresAt) === "expired";
+  const priorAttempts = expired ? 0 : (record?.attempts ?? 0);
   const automatedUnavailable = mocked && !simulationsAllowed();
 
   return (
@@ -150,10 +152,14 @@ export default async function VerificationPage() {
       {mocked && manualAvailable && record?.status !== "PENDING" && (record?.status !== "VERIFIED" || expired) ? (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">{automatedUnavailable ? "Send your photos" : "Or verify manually"}</CardTitle>
+            <CardTitle className="text-base">{automatedUnavailable ? "Scan your ID and face" : "Or scan your ID and face"}</CardTitle>
           </CardHeader>
           <CardContent className="pb-6">
-            <ManualVerificationUpload countries={ISSUING_COUNTRIES} code={selfieCode(session.user.id, expired ? 0 : (record?.attempts ?? 0))} />
+            <IdentityCapture
+              countries={ISSUING_COUNTRIES}
+              code={selfieCode(session.user.id, priorAttempts)}
+              turns={livenessTurns(session.user.id, priorAttempts)}
+            />
           </CardContent>
         </Card>
       ) : null}

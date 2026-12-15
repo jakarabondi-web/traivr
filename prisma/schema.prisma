@@ -587,6 +587,11 @@ model IdentityVerification {
   documentFaceAssetId String?
   selfieFaceAssetId   String?
 
+  /// "LIVE" (camera scan with head turns) or "UPLOAD" (chosen files).
+  captureMethod    String?
+  /// Frames from the head turns, in the order asked. Deleted with the photos.
+  livenessAssetIds String[] @default([])
+
   /// Reviewer working on this now, so two people don't open the same one.
   claimedBy String?
   claimedAt DateTime?

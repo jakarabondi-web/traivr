@@ -17,7 +17,7 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, "faces"), { recursive: true });
 mkdirSync(join(out, "text"), { recursive: true });
 
-for (const model of ["ssd_mobilenetv1_model", "face_landmark_68_model", "face_recognition_model"]) {
+for (const model of ["ssd_mobilenetv1_model", "face_landmark_68_model", "face_recognition_model", "tiny_face_detector_model"]) {
   for (const suffix of [".bin", "-weights_manifest.json"]) {
     cpSync(join(modules, "@vladmandic/face-api/model", model + suffix), join(out, "faces", model + suffix));
   }

@@ -85,6 +85,15 @@ BIPA scope for as long as the images exist. Two things bound that exposure:
 - **The checks sort the queue and nothing else** (`src/lib/identity/review/triage.ts`).
   "Faces look different" can send someone to "Look closer", never to "Problem".
   Every approval and rejection is a person's tap, including on the quick screen.
+- **Live scan** (`src/components/trainer/identity-scan/`). The camera opens only
+  during the scan and the trainer's device follows their face just to guide them.
+  Head turns are asked for in an order derived on the server, and the server
+  re-checks that each frame shows the same person turned that way. This stops
+  held-up photos and most casual fraud. It is **not** certified liveness
+  (ISO 30107-3): a replayed video or a deepfake fed in as a camera may pass, so
+  never describe it as certified, and uploads without a scan never reach the
+  quick queue.
+- **The scan that fills in the form stores nothing** (`src/server/actions/identity-scan.ts`).
 - **The photo check at upload is never a hard stop.** The detector misses some
   real faces, so "send them anyway" must stay.
 - **The comparison advises; a person decides.** It is known to be less reliable
@@ -92,7 +101,7 @@ BIPA scope for as long as the images exist. Two things bound that exposure:
   Never wire it to approve or reject. The tool's reading is written to the audit
   log beside each decision so patterns of error can be found.
 - **It is still biometric processing**, even without storage. Consent text is
-  versioned (`manual-v3`); the published privacy policy must cover it before
+  versioned (`manual-v4`); the published privacy policy must cover it before
   real submissions.
 - **ID numbers are kept only as a keyed hash** (`documentNumberHash`), to catch
   one ID used on two accounts.

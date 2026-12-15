@@ -11,6 +11,9 @@ import {
 } from "@/server/actions/manual-verification";
 import { scanIdentityDocument, type ScannedDetails } from "@/server/actions/identity-scan";
 import { shrinkImage } from "@/lib/utils/shrink-image";
+import { appendDetails, DetailsFields, NO_DETAILS, type IdDetails } from "@/components/trainer/identity-scan/details-fields";
+import { LiveScan } from "@/components/trainer/identity-scan/live-scan";
+import type { Turn } from "@/lib/identity/review/liveness";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -82,7 +85,30 @@ export function VerificationStarter() {
  * and there's no automated liveness/anti-spoof check, just a human looking
  * at two photos.
  */
-export function ManualVerificationUpload({
+/** Live scan first; choosing files stays for people whose camera can't be used. */
+export function IdentityCapture({
+  turns,
+  code,
+  countries,
+}: {
+  turns: Turn[];
+  code: string;
+  countries: Array<{ code: string; name: string }>;
+}) {
+  const [upload, setUpload] = useState(false);
+  if (!upload) return <LiveScan turns={turns} countries={countries} onUpload={() => setUpload(true)} />;
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">
+        Uploaded photos take longer to review than a live scan.{" "}
+        <button type="button" onClick={() => setUpload(false)} className="font-medium text-foreground underline">Use the camera instead</button>
+      </p>
+      <ManualVerificationUpload code={code} countries={countries} />
+    </div>
+  );
+}
+
+function ManualVerificationUpload({
   code,
   countries,
 }: {
@@ -93,10 +119,7 @@ export function ManualVerificationUpload({
   const [consented, setConsented] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
-  const [noExpiry, setNoExpiry] = useState(false);
-  const [number, setNumber] = useState("");
-  const [expires, setExpires] = useState("");
-  const [country, setCountry] = useState("");
+  const [details, setDetails] = useState<IdDetails>(NO_DETAILS);
   const [scanState, setScanState] = useState<"none" | "reading" | "done">("none");
   const [blanks, setBlanks] = useState(false);
   const latestScan = useRef(0);
@@ -105,7 +128,7 @@ export function ManualVerificationUpload({
   async function scan(file: File) {
     const turn = ++latestScan.current;
     setScanState("reading");
-    let found: ScannedDetails = { country: null, number: null, expires: null };
+    let found: Pick<ScannedDetails, "country" | "number" | "expires"> = { country: null, number: null, expires: null };
     try {
       const data = new FormData();
       data.set("document", await shrinkImage(file));
@@ -115,10 +138,7 @@ export function ManualVerificationUpload({
     }
     // A newer photo was chosen while this one was being read.
     if (turn !== latestScan.current) return;
-    setNumber(found.number ?? "");
-    setExpires(found.expires ?? "");
-    setCountry(found.country ?? "");
-    setNoExpiry(false);
+    setDetails({ country: found.country ?? "", number: found.number ?? "", expires: found.expires ?? "", noExpiry: false });
     setBlanks(!found.number || !found.expires || !found.country);
     setScanState("done");
   }
@@ -128,6 +148,7 @@ export function ManualVerificationUpload({
     const data = new FormData(event.currentTarget);
     const pressed = (event.nativeEvent as SubmitEvent).submitter;
     if (pressed instanceof HTMLButtonElement && pressed.value === "anyway") data.set("sendAnyway", "true");
+    appendDetails(data, details);
     setPhotoError(null);
     setPreparing(true);
     try {
@@ -173,25 +194,7 @@ export function ManualVerificationUpload({
         <fieldset className="space-y-4 rounded-lg border border-border p-4">
           <legend className="px-1 text-sm font-medium">Check these match your ID</legend>
           {blanks ? <p className="text-sm text-warning-foreground">We couldn&apos;t read everything. Please fill in what&apos;s missing.</p> : null}
-          <div className="space-y-1.5">
-            <Label htmlFor="manual-number">ID number, exactly as printed</Label>
-            <Input id="manual-number" name="number" required autoComplete="off" autoCapitalize="characters" value={number} onChange={(e) => setNumber(e.target.value)} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="manual-expires">Expiry date</Label>
-            <Input id="manual-expires" name="expires" type="date" required={!noExpiry} disabled={noExpiry} value={noExpiry ? "" : expires} onChange={(e) => setExpires(e.target.value)} />
-            <Label className="flex min-h-8 items-center gap-2 text-sm font-normal">
-              <Checkbox checked={noExpiry} onCheckedChange={(v) => setNoExpiry(v === true)} /> My ID has no expiry date
-            </Label>
-            <input type="hidden" name="noExpiry" value={noExpiry ? "true" : "false"} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="manual-country">Country that issued your ID</Label>
-            <select id="manual-country" name="country" required value={country} onChange={(e) => setCountry(e.target.value)} className="h-10 w-full rounded-md border border-input bg-surface px-3 text-base sm:text-sm">
-              <option value="" disabled>Choose…</option>
-              {countries.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
-            </select>
-          </div>
+          <DetailsFields value={details} onChange={setDetails} countries={countries} />
         </fieldset>
       ) : null}
 

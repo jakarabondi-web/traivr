@@ -5,10 +5,11 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { findDates, matchName, readPassportZone } from "@/lib/identity/review/document-text";
 import { faceAdvice, type PhotoQuality } from "@/lib/identity/review/face-score";
+import { livenessTurns } from "@/lib/identity/review/liveness";
 import { numberAppears, triageOf, type Precheck } from "@/lib/identity/review/triage";
 import { decryptField, encryptField } from "@/lib/security/field-encryption";
 import { currentBucket, readPrivateFile, removePrivateFile, storePrivateFile } from "@/lib/storage/private-files";
-import { analyseFaces, readDocument, type FaceAnalysis } from "@/server/services/identity-engine";
+import { analyseFaces, readDocument, type FaceAnalysis, type TurnFrame } from "@/server/services/identity-engine";
 
 export type SubmittedDetails = { country: string; number: string; expires: string | null };
 
@@ -40,6 +41,7 @@ export function retakeAdvice(f: FaceAnalysis): string[] {
   if (selfie) out.push(`Your selfie ${selfie}. Face a window or lamp.`);
   else if (!f.selfieFace) out.push("We couldn't find your face in the selfie. Look straight at the camera and keep the paper below your chin.");
   else if (f.selfieFaces > 1) out.push("There's more than one person in your selfie. Take it on your own.");
+  if (out.length === 0 && f.turnsConfirmed === false) out.push("We couldn't confirm the head turns. Scan your face again, turning a little further each time.");
   return out;
 }
 
@@ -65,12 +67,21 @@ export async function runPrecheck(
   const [document, selfie] = await Promise.all([readPrivateFile(documentAsset), readPrivateFile(selfieAsset)]);
   if (!document || !selfie) return;
 
+  const asked = livenessTurns(userId, record.attempts - 1);
+  const turnAssets = await prisma.fileAsset.findMany({ where: { id: { in: record.livenessAssetIds } } });
+  const turns: TurnFrame[] = [];
+  for (const [i, id] of record.livenessAssetIds.entries()) {
+    const asset = turnAssets.find((a) => a.id === id);
+    const photo = asset ? await readPrivateFile(asset) : null;
+    if (photo && asked[i]) turns.push({ photo, turn: asked[i] });
+  }
+
   const details = openDetails(record.submittedDetails);
   const name = `${record.user.firstName} ${record.user.lastName}`;
 
   let faces: FaceAnalysis | null = given?.faces ?? null;
   if (!faces) {
-    faces = await analyseFaces(document, selfie).catch((err) => {
+    faces = await analyseFaces(document, selfie, { turns }).catch((err) => {
       console.error("[identity-precheck] face comparison failed:", err);
       return null;
     });
@@ -91,7 +102,7 @@ export async function runPrecheck(
 
   // Printed text settles which way is up; compare again if the face guessed otherwise.
   if (faces && read && match && match.result !== "none" && read.rotation !== faces.documentRotation) {
-    faces = await analyseFaces(document, selfie, read.rotation).catch(() => faces);
+    faces = await analyseFaces(document, selfie, { documentTurn: read.rotation, turns }).catch(() => faces);
   }
 
   const result: Precheck = {
@@ -112,6 +123,7 @@ export async function runPrecheck(
     ),
     noExpiry: details?.expires === null,
     sentAnyway: given?.sentAnyway ?? false,
+    live: record.captureMethod === "LIVE" ? (faces?.turnsConfirmed ?? false) : null,
   };
 
   const reused = record.documentNumberHash

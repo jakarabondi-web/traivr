@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, CheckCircle2, Search, X } from "lucide-react";
 
+import { TurnFrames } from "@/components/admin/identity/turn-frames";
 import { PhotoViewer } from "@/components/admin/identity/photo-viewer";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -15,7 +16,7 @@ import { loadPhoto } from "@/lib/identity/review/compare-faces";
 import { REJECTION_REASONS } from "@/lib/identity/review/reasons";
 import { decideQuick, leaveReviews, nextQuickCard, setAside, type QuickCard } from "@/server/actions/identity-review";
 
-type Ready = { card: QuickCard; doc: HTMLImageElement; selfie: HTMLImageElement; faces: [string, string] };
+type Ready = { card: QuickCard; doc: HTMLImageElement; selfie: HTMLImageElement; faces: [string, string]; turns: QuickCard["turnFrames"] };
 
 /** Fetched once and kept in memory: these images are never cached, so a second request would download them again. */
 async function loadPrivate(url: string): Promise<HTMLImageElement> {
@@ -25,7 +26,7 @@ async function loadPrivate(url: string): Promise<HTMLImageElement> {
 }
 
 function forget(r: Ready) {
-  for (const url of [r.doc.src, r.selfie.src, ...r.faces]) URL.revokeObjectURL(url);
+  for (const url of [r.doc.src, r.selfie.src, ...r.faces, ...r.turns.map((t) => t.url)]) URL.revokeObjectURL(url);
 }
 
 /** Nobody can compare two faces faster than this; it also stops a double tap approving the next person. */
@@ -40,7 +41,8 @@ async function prepare(holding: string[]): Promise<{ next: Ready | null; remaini
     loadPrivate(card.documentFaceUrl),
     loadPrivate(card.selfieFaceUrl),
   ]);
-  return { next: { card, doc, selfie, faces: [a.src, b.src] }, remaining };
+  const turns = await Promise.all(card.turnFrames.map(async (t) => ({ ...t, url: (await loadPrivate(t.url)).src })));
+  return { next: { card, doc, selfie, faces: [a.src, b.src], turns }, remaining };
 }
 
 /**
@@ -182,12 +184,15 @@ export function QuickReview() {
 
         <div className="grid grid-cols-2 gap-2">
           <PhotoButton label="ID" onClick={() => setZoomed("document")}><Still photo={doc} rotation={card.documentRotation} label="ID photo" /></PhotoButton>
-          <PhotoButton label="Selfie" onClick={() => setZoomed("selfie")}><Still photo={selfie} rotation={0} label="Selfie" /></PhotoButton>
+          <PhotoButton label="Live scan" onClick={() => setZoomed("selfie")}>
+            <span className="grid aspect-[4/3] grid-cols-2 gap-1 overflow-hidden rounded-md border border-border bg-muted">
+              {current.turns.map((t) => <img key={t.url} src={t.url} alt={`Head turned to their ${t.turn}`} className="size-full object-cover" />)}
+            </span>
+          </PhotoButton>
         </div>
 
         <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
-          <div><dt className="text-xs text-muted-foreground">Code on the paper</dt><dd className="font-mono text-lg font-semibold">{card.code}</dd></div>
-          <div><dt className="text-xs text-muted-foreground">ID number</dt><dd className="break-all font-mono text-lg font-semibold">{card.number}</dd></div>
+          <div className="col-span-2"><dt className="text-xs text-muted-foreground">ID number</dt><dd className="break-all font-mono text-lg font-semibold">{card.number}</dd></div>
           <div><dt className="text-xs text-muted-foreground">Issued by</dt><dd>{card.country}</dd></div>
           <div><dt className="text-xs text-muted-foreground">Expires</dt><dd>{card.expires ? new Date(`${card.expires}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "No expiry date"}</dd></div>
         </dl>
@@ -213,7 +218,7 @@ export function QuickReview() {
         ) : (
           <>
             <p className="text-center text-xs text-muted-foreground">
-              Approve only if it&apos;s the same person, the name and number match the ID, and the paper shows the code.
+              Approve only if it&apos;s the same person, the name and number match the ID, and the live scan shows a real person.
             </p>
             <div className="grid grid-cols-[1fr_1fr_1.6fr] gap-2">
               <Button type="button" variant="outline" className="h-12" disabled={saving} onClick={() => setRejecting(true)}><X className="size-4" /> Reject</Button>
@@ -226,9 +231,9 @@ export function QuickReview() {
 
       <Dialog open={zoomed !== null} onOpenChange={(open) => !open && setZoomed(null)}>
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
-          <DialogHeader><DialogTitle>{zoomed === "selfie" ? `Selfie. The paper should show ${card.code}` : `ID of ${card.name}`}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{zoomed === "selfie" ? "Live face scan" : `ID of ${card.name}`}</DialogTitle></DialogHeader>
           {zoomed === "document" ? <PhotoViewer photo={doc} label="ID photo" startRotation={card.documentRotation} /> : null}
-          {zoomed === "selfie" ? <PhotoViewer photo={selfie} label="Selfie" /> : null}
+          {zoomed === "selfie" ? <div className="space-y-3"><TurnFrames frames={current.turns} /><PhotoViewer photo={selfie} label="Selfie" /></div> : null}
         </DialogContent>
       </Dialog>
     </div>

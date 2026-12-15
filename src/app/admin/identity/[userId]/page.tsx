@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
 import { ISSUING_COUNTRIES } from "@/lib/identity/review/countries";
+import { livenessTurns } from "@/lib/identity/review/liveness";
 import type { Precheck } from "@/lib/identity/review/triage";
 import { selfieCode } from "@/lib/identity/selfie-code";
 import { can } from "@/lib/permissions/can";
@@ -47,6 +48,10 @@ export default async function IdentityReviewPage({ params }: { params: Promise<{
         code={selfieCode(userId, record.attempts - 1)}
         documentUrl={record.documentAssetId ? `/api/admin/identity-image/${record.documentAssetId}` : null}
         selfieUrl={record.selfieAssetId ? `/api/admin/identity-image/${record.selfieAssetId}` : null}
+        turnFrames={record.livenessAssetIds.map((id, i) => ({
+          url: `/api/admin/identity-image/${id}`,
+          turn: livenessTurns(userId, record.attempts - 1)[i] ?? "left",
+        }))}
         countries={ISSUING_COUNTRIES}
         details={openDetails(record.submittedDetails)}
         prepared={

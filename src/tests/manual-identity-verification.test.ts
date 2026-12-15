@@ -80,12 +80,13 @@ const baseParams = {
   consentVersion: "manual-v3",
   details: { country: "KE", number: "23456789", expires: null },
   sendAnyway: false,
+  turnFiles: [],
 };
 
 const clear = { blurry: false, dark: false, bright: false };
 const goodFaces = {
   documentRotation: 0, documentFaces: 1, selfieFaces: 1, distance: 0.3,
-  documentFace: Buffer.from("a"), selfieFace: Buffer.from("b"), documentQuality: clear, selfieQuality: clear,
+  documentFace: Buffer.from("a"), selfieFace: Buffer.from("b"), documentQuality: clear, selfieQuality: clear, turnsConfirmed: null,
 };
 
 describe("submitManualVerification", () => {
@@ -213,6 +214,20 @@ describe("photo check before accepting", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     analyseFaces.mockRejectedValue(new Error("engine down"));
     expect((await submitManualVerification({ ...baseParams, ...files() })).status).toBe("submitted");
+  });
+
+  it("asks again when the head turns don't check out", async () => {
+    analyseFaces.mockResolvedValue({ ...goodFaces, turnsConfirmed: false });
+    const turnFiles = [makeFile("a.jpg", "image/jpeg", 900), makeFile("b.jpg", "image/jpeg", 900)];
+    const result = await submitManualVerification({ ...baseParams, ...files(), turnFiles });
+    expect(result).toMatchObject({ status: "retake", advice: [expect.stringMatching(/head turns/)] });
+    expect(analyseFaces.mock.calls[0]![2].turns.map((t: { turn: string }) => t.turn).sort()).toEqual(["left", "right"]);
+  });
+
+  it("refuses a live scan with a turn missing", async () => {
+    await expect(
+      submitManualVerification({ ...baseParams, ...files(), turnFiles: [makeFile("a.jpg", "image/jpeg", 900)] })
+    ).rejects.toThrow(/didn't finish/);
   });
 
   it("stores the ID number only encrypted or hashed", async () => {

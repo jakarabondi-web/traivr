@@ -10,8 +10,8 @@ import { prisma } from "@/lib/db/prisma";
 import { sendEmail } from "@/lib/email/client";
 import { ISSUING_COUNTRIES, ISSUING_COUNTRY_CODES } from "@/lib/identity/review/countries";
 import { normaliseDocumentNumber } from "@/lib/identity/review/document-hash";
+import { livenessTurns, type Turn } from "@/lib/identity/review/liveness";
 import type { Precheck } from "@/lib/identity/review/triage";
-import { selfieCode } from "@/lib/identity/selfie-code";
 import { assertCan } from "@/lib/permissions/can";
 import { openDetails, runPrecheck } from "@/server/services/identity-precheck";
 import {
@@ -144,7 +144,7 @@ export async function leaveReviews(userIds: string[]): Promise<void> {
 export type QuickCard = {
   userId: string;
   name: string;
-  code: string;
+  turnFrames: Array<{ url: string; turn: Turn }>;
   country: string;
   number: string;
   expires: string | null;
@@ -176,7 +176,7 @@ export async function nextQuickCard(holding: string[]): Promise<{ card: QuickCar
       card: {
         userId: next.userId,
         name: `${next.user.firstName} ${next.user.lastName}`,
-        code: selfieCode(next.userId, next.attempts - 1),
+        turnFrames: next.livenessAssetIds.map((id, i) => ({ url: image(id), turn: livenessTurns(next.userId, next.attempts - 1)[i] ?? "left" })),
         country: ISSUING_COUNTRIES.find((c) => c.code === details.country)?.name ?? details.country,
         number: details.number,
         expires: details.expires,

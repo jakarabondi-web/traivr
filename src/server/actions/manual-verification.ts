@@ -83,13 +83,14 @@ export async function submitManualVerificationAction(
       email: session.user.email!,
       documentFile,
       selfieFile,
+      turnFiles: formData.getAll("turn").filter((f): f is File => f instanceof File && f.size > 0).slice(0, 4),
       details: {
         country: parsed.data.country,
         number: parsed.data.number,
         expires: parsed.data.noExpiry ? null : parsed.data.expires,
       },
       sendAnyway: formData.get("sendAnyway") === "true",
-      consentVersion: "manual-v3",
+      consentVersion: "manual-v4",
       ipAddress: ip,
     });
   } catch (err) {

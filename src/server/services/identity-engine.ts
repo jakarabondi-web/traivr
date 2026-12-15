@@ -2,6 +2,8 @@ import { join } from "node:path";
 
 import type { Sharp } from "sharp";
 
+import { headYaw, TURNED_YAW_CHECK } from "@/lib/identity/review/camera-guides";
+import type { Turn } from "@/lib/identity/review/liveness";
 import { photoQuality, uprightScore, type PhotoQuality } from "@/lib/identity/review/face-score";
 
 /**
@@ -127,9 +129,17 @@ export type FaceAnalysis = {
   selfieFace: Buffer | null;
   documentQuality: PhotoQuality;
   selfieQuality: PhotoQuality;
+  /** Live scans only: did each frame show the same person, turned the way they were asked? */
+  turnsConfirmed: boolean | null;
 };
 
-export function analyseFaces(document: Buffer, selfie: Buffer, documentTurn?: number): Promise<FaceAnalysis> {
+export type TurnFrame = { photo: Buffer; turn: Turn };
+
+export function analyseFaces(
+  document: Buffer,
+  selfie: Buffer,
+  { documentTurn, turns = [] }: { documentTurn?: number; turns?: TurnFrame[] } = {}
+): Promise<FaceAnalysis> {
   return inTurn(async () => {
     const { faceapi, tf } = await getEngine();
     const options = new faceapi.SsdMobilenetv1Options({ minConfidence: 0.45 });
@@ -173,12 +183,31 @@ export function analyseFaces(document: Buffer, selfie: Buffer, documentTurn?: nu
         count: faces.filter((f) => f.detection.box.area > main.detection.box.area * 0.4).length,
         crop: await alignedCrop(raw, centre(main.landmarks.getLeftEye()), centre(main.landmarks.getRightEye())),
         descriptor: main.descriptor,
+        yaw: headYaw(main.landmarks.positions[0]!, main.landmarks.positions[16]!, main.landmarks.positions[30]!),
       };
     };
 
     const a = await find(document, documentTurn);
     const b = await find(selfie);
+
+    let turnsConfirmed: boolean | null = null;
+    if (turns.length > 0) {
+      turnsConfirmed = b !== null;
+      for (const { photo, turn } of turns) {
+        if (!b || !turnsConfirmed) break;
+        const face = await withTensor(await pixels(photo, 0, 900), async (t) => {
+          return await faceapi.detectSingleFace(t, options).withFaceLandmarks().withFaceDescriptor();
+        });
+        const p = face?.landmarks.positions;
+        const yaw = p ? headYaw(p[0]!, p[16]!, p[30]!) - b.yaw : 0;
+        // A turned face always compares a little worse with a straight one.
+        const samePerson = face ? faceapi.euclideanDistance(face.descriptor, b.descriptor) < 0.68 : false;
+        turnsConfirmed = samePerson && (turn === "left" ? yaw > TURNED_YAW_CHECK : yaw < -TURNED_YAW_CHECK);
+      }
+    }
+
     return {
+      turnsConfirmed,
       documentRotation: a?.rotation ?? 0,
       documentFaces: a?.count ?? 0,
       selfieFaces: b?.count ?? 0,
@@ -191,12 +220,20 @@ export function analyseFaces(document: Buffer, selfie: Buffer, documentTurn?: nu
   });
 }
 
+export type PrintedWord = { text: string; x0: number; y0: number; x1: number; y1: number };
+export type DocumentReading = {
+  text: string;
+  rotation: number;
+  /** Where each word sits, as fractions of the upright picture. */
+  words: PrintedWord[];
+};
+
 /** Reads the ID's text, trying other turns until `score` reaches 2. */
 export function readDocument(
   document: Buffer,
   firstTurn: number,
   score: (text: string) => number
-): Promise<{ text: string; rotation: number }> {
+): Promise<DocumentReading> {
   return inTurn(async () => {
     const { createWorker } = await import("tesseract.js");
     const worker = await createWorker("eng", 1, {
@@ -205,16 +242,31 @@ export function readDocument(
       gzip: true,
     });
     try {
-      let best = { text: "", rotation: firstTurn, score: -1 };
+      let best: DocumentReading & { score: number } = { text: "", rotation: firstTurn, words: [], score: -1 };
       for (const step of [0, 90, 270, 180]) {
         const rotation = (firstTurn + step) % 360;
-        const image = await (await open(document, rotation, 2000)).png({ compressionLevel: 1 }).toBuffer();
-        const { data } = await worker.recognize(image);
+        const { data: image, info } = await (await open(document, rotation, 2000))
+          .png({ compressionLevel: 1 })
+          .toBuffer({ resolveWithObject: true });
+        const { data } = await worker.recognize(image, {}, { text: true, blocks: true });
         const s = score(data.text);
-        if (s > best.score) best = { text: data.text, rotation, score: s };
+        if (s > best.score) {
+          const words = (data.blocks ?? [])
+            .flatMap((b) => b.paragraphs)
+            .flatMap((p) => p.lines)
+            .flatMap((l) => l.words)
+            .map((w) => ({
+              text: w.text,
+              x0: w.bbox.x0 / info.width,
+              y0: w.bbox.y0 / info.height,
+              x1: w.bbox.x1 / info.width,
+              y1: w.bbox.y1 / info.height,
+            }));
+          best = { text: data.text, rotation, words, score: s };
+        }
         if (best.score >= 2) break;
       }
-      return { text: best.text, rotation: best.rotation };
+      return { text: best.text, rotation: best.rotation, words: best.words };
     } finally {
       await worker.terminate();
     }

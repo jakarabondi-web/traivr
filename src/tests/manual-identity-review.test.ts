@@ -33,7 +33,7 @@ const base = {
 
 beforeEach(() => {
   for (const m of [findUnique, findMany, updateMany, flagCreate, flagFind, assetDelete, auditCreate, removePrivateFile]) m.mockReset();
-  findUnique.mockResolvedValue({ provider: "manual", status: "PENDING", documentAssetId: "d", selfieAssetId: "s", submittedAt: new Date() });
+  findUnique.mockResolvedValue({ provider: "manual", status: "PENDING", documentAssetId: "d", selfieAssetId: "s", livenessAssetIds: [], submittedAt: new Date() });
   findMany.mockResolvedValue([]);
   updateMany.mockResolvedValue({ count: 1 });
   flagFind.mockResolvedValue(null);

@@ -240,3 +240,26 @@
     transform: scale(0.95);
   }
 }
+
+/* Live identity scan: the moving light, and the boxes that mark what was read. */
+@keyframes scan-sweep {
+  from { top: -12%; }
+  to { top: 88%; }
+}
+.scan-beam {
+  animation: scan-sweep 1.5s ease-in-out infinite alternate;
+  background: linear-gradient(to bottom, transparent, color-mix(in oklch, currentColor 32%, transparent));
+  border-bottom: 2px solid currentColor;
+  filter: drop-shadow(0 0 10px currentColor);
+}
+@keyframes scan-found {
+  from { opacity: 0; transform: scale(1.12); }
+  to { opacity: 1; transform: scale(1); }
+}
+.scan-found {
+  animation: scan-found 0.35s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .scan-beam { animation: none; top: 45%; }
+  .scan-found { animation: none; }
+}
