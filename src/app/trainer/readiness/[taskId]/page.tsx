@@ -33,6 +33,7 @@ export default async function ReadinessTaskPage({ params }: { params: Promise<{ 
       <PageHeader title={task.title} description={`Skill: ${task.skill}`} />
 
       <ReadinessWorkspace
+        key={task.id}
         taskId={task.id}
         skill={task.skill}
         prompt={task.prompt}

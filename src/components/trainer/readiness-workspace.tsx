@@ -40,6 +40,8 @@ export function ReadinessWorkspace({
         <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed">{prompt}</p>
       </div>
 
+      {!result ? <p className="text-sm font-medium">Which answer is better? Tap one, then submit.</p> : null}
+
       <form action={formAction} className="grid gap-4 md:grid-cols-2">
         <input type="hidden" name="taskId" value={taskId} />
         <input type="hidden" name="choice" value={choice ?? ""} />
@@ -87,7 +89,7 @@ export function ReadinessWorkspace({
             ) : null}
             <Button type="submit" variant="violet" disabled={pending || !choice}>
               <Send className="size-4" />
-              {pending ? "Submitting…" : "Submit"}
+              {pending ? "Submitting…" : choice ? `Submit answer ${choice}` : "Submit"}
             </Button>
           </div>
         ) : null}
@@ -107,11 +109,11 @@ export function ReadinessWorkspace({
           <div className="mt-4">
             {nextTaskId ? (
               <Button variant="violet" size="sm" asChild>
-                <Link href={`/trainer/readiness/${nextTaskId}`}>Next task</Link>
+                <Link href={`/trainer/readiness/${nextTaskId}`}>Next question</Link>
               </Button>
             ) : (
               <Button variant="violet" size="sm" asChild>
-                <Link href="/trainer/readiness">Back to readiness program</Link>
+                <Link href="/trainer/dashboard">Finish</Link>
               </Button>
             )}
           </div>

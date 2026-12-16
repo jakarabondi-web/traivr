@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ShieldCheck, CheckCircle2, XCircle, Clock } from "lucide-react";
 
@@ -10,6 +11,9 @@ import { isPrivateStorageAvailable } from "@/lib/storage/private-files";
 import { livenessTurns } from "@/lib/identity/review/liveness";
 import { selfieCode } from "@/lib/identity/selfie-code";
 import { credentialExpiryStatus, daysUntil } from "@/lib/utils/credential-expiry";
+import { getTrainerGate } from "@/server/services/trainer-gate";
+import { GateBanner } from "@/components/trainer/gate-banner";
+import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -43,6 +47,10 @@ export default async function VerificationPage() {
   const manualAvailable = isPrivateStorageAvailable();
   const expired = record?.status === "VERIFIED" && credentialExpiryStatus(record.expiresAt) === "expired";
   const priorAttempts = expired ? 0 : (record?.attempts ?? 0);
+  const sent = record?.status === "PENDING" || (record?.status === "VERIFIED" && !expired);
+  // Once the ID is in, this page has nothing left to do, so point to what does.
+  const gate = sent ? await getTrainerGate(session.user.id) : null;
+  const otherStep = gate && !gate.stage.startsWith("identity") && gate.stage !== "approved" ? gate : null;
   const automatedUnavailable = mocked && !simulationsAllowed();
 
   return (
@@ -137,8 +145,8 @@ export default async function VerificationPage() {
             })()
           ) : record?.status === "PENDING" && record.provider === "manual" ? (
             <p className="text-sm text-muted-foreground">
-              Submitted for manual review. We&apos;ll email you once a team member has looked at it —
-              typically within a few business days.
+              We have your ID. We&apos;ll email you once a team member has checked it, usually within a few
+              business days.
             </p>
           ) : automatedUnavailable ? null : record?.status === "PENDING" ? (
             <VerificationRefresher />
@@ -147,6 +155,13 @@ export default async function VerificationPage() {
           )}
         </CardContent>
       </Card>
+
+      {otherStep ? <GateBanner gate={otherStep} /> : null}
+      {sent ? (
+        <Button variant="outline" asChild>
+          <Link href="/trainer/dashboard">Back to dashboard</Link>
+        </Button>
+      ) : null}
 
       {mocked && manualAvailable && record?.status !== "PENDING" && (record?.status !== "VERIFIED" || expired) ? (
         <Card>

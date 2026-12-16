@@ -21,6 +21,8 @@ export type OnboardingStep = {
   status: OnboardingStepStatus;
   /** Only set on the step someone can act on right now. */
   href?: string;
+  /** Already handed in, ahead of its turn. */
+  sent?: boolean;
 };
 
 const STEPS: { key: OnboardingStepKey; label: string; description: string; href?: string }[] = [
@@ -44,7 +46,7 @@ const STEPS: { key: OnboardingStepKey; label: string; description: string; href?
   {
     key: "readiness",
     label: "Readiness",
-    description: "Complete a short set of calibration tasks so we know what you're strongest at.",
+    description: "Answer a few short questions so we know what you're strongest at.",
     href: "/trainer/readiness",
   },
   {
@@ -99,6 +101,7 @@ export function onboardingSteps(gate: TrainerGateState): OnboardingStep[] | null
       // Only the active step is actionable — linking a future step invites
       // someone to start work the gate will just turn away.
       href: status === "current" ? step.href : undefined,
+      ...(step.key === "identity" && status === "upcoming" && gate.identitySent ? { sent: true } : {}),
     };
   });
 }

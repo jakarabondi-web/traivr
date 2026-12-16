@@ -69,6 +69,18 @@ describe("onboarding stepper", () => {
     expect(shape(gate)).toEqual(["done", "done", "done", "current", "upcoming", "upcoming"]);
   });
 
+  it("says so when the ID was sent before readiness was finished", () => {
+    const gate = evaluateTrainerGate({
+      application: { status: "APPROVED", reviewerMessage: null },
+      identityStatus: "PENDING",
+      hasPassedAssessment: true,
+      readinessComplete: false,
+    });
+    expect(gate.stage).toBe("readiness_required");
+    expect(gate.message).toMatch(/already have your ID/);
+    expect(onboardingSteps(gate)!.find((s) => s.key === "identity")).toMatchObject({ status: "upcoming", sent: true });
+  });
+
   it("only asks for identity verification after readiness is complete", () => {
     const gate = evaluateTrainerGate({
       application: approved,

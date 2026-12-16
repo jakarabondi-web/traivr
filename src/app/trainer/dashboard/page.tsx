@@ -17,6 +17,7 @@ import { StatusBadge } from "@/components/ui/badge-status";
 import { WeeklyTaskChart, type WeeklyTaskPoint } from "@/components/charts/weekly-task-chart";
 import { GateBanner } from "@/components/trainer/gate-banner";
 import { OnboardingProgress } from "@/components/trainer/onboarding-progress";
+import type { TrainerGateState } from "@/lib/permissions/gating";
 import { getTrainerGate } from "@/server/services/trainer-gate";
 import { credentialExpiryStatus, daysUntil } from "@/lib/utils/credential-expiry";
 
@@ -42,6 +43,32 @@ function buildWeeklySeries(
     days.push({ day: DAY_LABELS[d.getDay()], completed, reviewed });
   }
   return days;
+}
+
+/** What follows the step they are on now, and nothing they have already done. */
+function nextUp(gate: TrainerGateState): string[] {
+  const last = "Projects, tasks and earnings unlock once every step is complete.";
+  switch (gate.stage) {
+    case "readiness_required":
+      return [
+        gate.identitySent
+          ? "Once you've answered the questions, the only thing left is our team's decision on your ID. We'll email you."
+          : "Once you've answered the questions, you verify your identity. That is the last step.",
+        last,
+      ];
+    case "identity_required":
+      return ["Verifying your identity is the last step.", last];
+    case "identity_processing":
+      return ["There's nothing else for you to do. We'll email you as soon as there's a decision on your ID.", last];
+    case "under_review":
+      return ["After you're approved, you answer a few short questions and verify your identity.", last];
+    case "application_not_started":
+    case "more_info_required":
+    case "assessment_required":
+      return ["Once you've passed the assessment, our team reviews your application and emails you. After that, you answer a few short questions and verify your identity.", last];
+    default:
+      return [];
+  }
 }
 
 export default async function TrainerDashboardPage() {
@@ -71,16 +98,8 @@ export default async function TrainerDashboardPage() {
             <CardTitle className="text-base">What happens next</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 pb-6 text-sm text-muted-foreground">
-            <p>
-              Once you&apos;ve passed the assessment, our team reviews your application. We&apos;ll
-              email you as soon as there&apos;s a decision — you don&apos;t need to check back.
-            </p>
-            <p>
-              After you&apos;re approved, work through a short readiness program so we can see
-              what you&apos;re strongest at. Verifying your identity is the last step after
-              that — projects, tasks and earnings unlock once it&apos;s complete. If anything
-              here looks wrong, our support team can help.
-            </p>
+            {nextUp(gate).map((line) => <p key={line}>{line}</p>)}
+            <p>If anything here looks wrong, our support team can help.</p>
             <Button variant="outline" size="sm" asChild>
               <Link href="/trainer/support">Contact support</Link>
             </Button>

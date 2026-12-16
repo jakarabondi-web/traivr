@@ -94,7 +94,7 @@ export function OnboardingProgress({ gate }: { gate: TrainerGateState }) {
             key={step.key}
             aria-current={step.status === "current" ? "step" : undefined}
             className={cn(
-              "flex flex-col gap-1.5 rounded-lg border border-border bg-background p-4",
+              "relative flex flex-col gap-1.5 rounded-lg border border-border bg-background p-4",
               step.status === "current" && "border-primary shadow-glow-brand",
               step.status === "upcoming" && "opacity-60"
             )}
@@ -107,7 +107,7 @@ export function OnboardingProgress({ gate }: { gate: TrainerGateState }) {
             </div>
             <p className={cn("text-sm font-medium leading-tight", step.status === "upcoming" && "text-muted-foreground")}>
               {step.href ? (
-                <Link href={step.href} className="hover:underline">
+                <Link href={step.href} className="after:absolute after:inset-0 after:rounded-lg hover:underline">
                   {step.label}
                 </Link>
               ) : (
@@ -116,7 +116,7 @@ export function OnboardingProgress({ gate }: { gate: TrainerGateState }) {
             </p>
             <p className="text-xs leading-snug text-muted-foreground">{step.description}</p>
             <p className="mt-auto border-t border-border pt-2 text-xs text-muted-foreground">
-              {STATUS_LABEL[step.status]}
+              {step.href ? <span className="font-semibold text-primary">Open →</span> : step.sent ? "Received" : STATUS_LABEL[step.status]}
             </p>
           </li>
         ))}

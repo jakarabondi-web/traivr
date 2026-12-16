@@ -42,6 +42,8 @@ export type TrainerGateState = {
   /** Where to send the trainer to make progress, if anywhere. */
   actionHref?: string;
   actionLabel?: string;
+  /** Their ID is already with us, though an earlier step is still open. */
+  identitySent?: boolean;
 };
 
 export function evaluateTrainerGate(input: {
@@ -132,14 +134,17 @@ export function evaluateTrainerGate(input: {
 
   if (application.status === "APPROVED") {
     if (!readinessComplete) {
+      const identitySent = identityStatus === "PENDING" || identityStatus === "VERIFIED";
       return {
         canAccessAssignments: false,
         stage: "readiness_required",
-        title: "Complete your readiness program",
-        message:
-          "You're approved — work through a short set of calibration tasks so we can see what you're strongest at and get you ranked. One more step after that: identity verification.",
+        title: "Answer a few short questions",
+        message: identitySent
+          ? "You're approved. This readiness step takes about two minutes: pick the better of two AI answers. We already have your ID."
+          : "You're approved. This readiness step takes about two minutes: pick the better of two AI answers. After that, verify your identity.",
+        identitySent,
         actionHref: "/trainer/readiness",
-        actionLabel: "Start readiness program",
+        actionLabel: "Start questions",
       };
     }
 

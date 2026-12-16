@@ -8,6 +8,7 @@ import { getTrainerGate } from "@/server/services/trainer-gate";
 import { listReadinessTasksForUser } from "@/server/services/readiness";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
+import { GateBanner } from "@/components/trainer/gate-banner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,9 +21,10 @@ export default async function ReadinessPage() {
 
   const gate = await getTrainerGate(session.user.id);
 
-  // Reachable once approved (to work through it) or after (to review past
-  // results) — everyone earlier in the funnel has nothing to see here yet.
-  const reachable = gate.stage === "readiness_required" || gate.stage === "approved";
+  // Reachable once the application is approved, to work through it, and at
+  // every step after that: finishing the last question moves the gate on to
+  // identity, and this page must still show the result and the way forward.
+  const reachable = ["readiness_required", "identity_required", "identity_processing", "approved"].includes(gate.stage);
   if (!reachable) {
     return (
       <div className="space-y-6">
@@ -30,7 +32,8 @@ export default async function ReadinessPage() {
         <EmptyState
           icon={Sparkles}
           title="Not available yet"
-          description="The readiness program unlocks once your application is approved."
+          description="This unlocks once your application is approved. Your dashboard shows your next step."
+          action={<Button variant="violet" asChild><Link href="/trainer/dashboard">Go to dashboard</Link></Button>}
         />
       </div>
     );
@@ -47,7 +50,7 @@ export default async function ReadinessPage() {
     <div className="space-y-6">
       <PageHeader
         title="Readiness program"
-        description="A short set of calibration tasks: pick the better response, then see the right answer and why — this is what builds your skill profile."
+        description="Pick the better of two AI answers, then see which one was right and why. Wrong answers don't stop you."
       />
 
       {tasks.length === 0 ? (
@@ -55,17 +58,19 @@ export default async function ReadinessPage() {
       ) : (
         <>
           <div className="rounded-xl border border-border bg-surface p-4 text-sm">
-            <span className="font-medium">{completed}</span> / {tasks.length} tasks completed
+            <span className="font-medium">{completed}</span> / {tasks.length} questions answered
             {completed >= tasks.length ? (
               <span className="ml-2 inline-flex items-center gap-1 text-success">
-                <CheckCircle2 className="size-4" /> Program complete
+                <CheckCircle2 className="size-4" /> All done
               </span>
             ) : null}
           </div>
 
+          {!firstIncomplete ? <GateBanner gate={gate} /> : null}
+
           {firstIncomplete ? (
             <Button variant="violet" asChild>
-              <Link href={`/trainer/readiness/${firstIncomplete.id}`}>Continue</Link>
+              <Link href={`/trainer/readiness/${firstIncomplete.id}`}>{completed === 0 ? `Start question 1 of ${tasks.length}` : `Continue to question ${completed + 1} of ${tasks.length}`}</Link>
             </Button>
           ) : null}
 
