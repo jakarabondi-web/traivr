@@ -55,7 +55,7 @@ export default function ApiGuidePage() {
 
       <section id="start" className="scroll-mt-24 space-y-5">
         <h2 className="text-2xl font-semibold">Quick start</h2>
-        <p>Create a key under <strong>API &amp; webhooks</strong> in your account, then save it as <code>TRAIVR_KEY</code>. Keep it on your server.</p>
+        <p>Create a key under <strong>Connect</strong> in your account, then save it as <code>TRAIVR_KEY</code>. Keep it on your server.</p>
         <CodeBlock label="1. Create a project" code={x.create} />
         <CodeBlock label="2. Send tasks" code={x.send} />
         <CodeBlock label="3. Open it to trainers" code={x.open} />
@@ -95,7 +95,7 @@ export default function ApiGuidePage() {
 
       <section id="alerts" className="scroll-mt-24 space-y-5">
         <h2 className="text-2xl font-semibold">Alerts (webhooks)</h2>
-        <p>Add your address under <strong>API &amp; webhooks</strong> and press <strong>Send test</strong>. Answer with any 2xx code within 8 seconds.</p>
+        <p>Add your address under <strong>Connect</strong> and press <strong>Send test</strong>. Answer with any 2xx code within 8 seconds.</p>
         <dl className="divide-y divide-border rounded-xl border border-border text-sm">
           {EVENTS.map(([name, text]) => <div key={name} className="p-4"><dt><code className="font-mono text-[13px] font-semibold">{name}</code></dt><dd className="text-muted-foreground">{text}</dd></div>)}
         </dl>

@@ -80,20 +80,23 @@ export default async function InvoicesPage() {
             <Table>
               <TableHeader><TableRow>
                 <TableHead>Invoice</TableHead><TableHead>Client</TableHead><TableHead>Amount</TableHead>
-                <TableHead>Due</TableHead><TableHead>Status</TableHead>
-                {canManage ? <TableHead></TableHead> : null}
+                <TableHead className="hidden md:table-cell">Due</TableHead><TableHead>Status</TableHead>
+                {canManage ? <TableHead className="hidden md:table-cell"></TableHead> : null}
               </TableRow></TableHeader>
               <TableBody>
                 {invoices.map((i) => (
                   <Fragment key={i.id}>
                     <TableRow>
                       <TableCell className="font-mono text-xs">{i.number ?? i.id.slice(0, 8)}</TableCell>
-                      <TableCell>{i.organization.name}</TableCell>
+                      <TableCell>
+                        {i.organization.name}
+                        {canManage ? <div className="mt-2 flex md:hidden"><InvoiceActions invoiceId={i.id} status={i.status} /></div> : null}
+                      </TableCell>
                       <TableCell className="tabular-nums font-medium">{usd(i.amountCents)}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{i.dueDate?.toLocaleDateString() ?? "—"}</TableCell>
+                      <TableCell className="hidden text-xs text-muted-foreground md:table-cell">{i.dueDate?.toLocaleDateString() ?? "—"}</TableCell>
                       <TableCell><StatusBadge status={i.status} /></TableCell>
                       {canManage ? (
-                        <TableCell className="text-right">
+                        <TableCell className="hidden text-right md:table-cell">
                           <InvoiceActions invoiceId={i.id} status={i.status} />
                         </TableCell>
                       ) : null}

@@ -101,11 +101,11 @@ export default async function AdminPayoutsPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Trainer</TableHead>
-                  <TableHead>Requested</TableHead>
-                  <TableHead>Method</TableHead>
-                  <TableHead>Amount</TableHead>
+                  <TableHead className="hidden md:table-cell">Requested</TableHead>
+                  <TableHead className="hidden md:table-cell">Method</TableHead>
+                  <TableHead className="hidden md:table-cell">Amount</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead className="hidden text-right md:table-cell">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -116,16 +116,28 @@ export default async function AdminPayoutsPage() {
                         {r.user.firstName} {r.user.lastName}
                       </p>
                       <p className="text-xs text-muted-foreground">{r.user.email}</p>
+                      <p className="mt-1 text-xs md:hidden">{payoutMethodLabel(r.paymentAccount)} · {usd(r.amountCents)}</p>
+                      {canIssue ? (
+                        <div className="mt-2 flex md:hidden">
+                        <PayoutActions
+                          canSend={sendable.has(r.provider)}
+                          sending={r.status === "PROCESSING"}
+                          payoutRequestId={r.id}
+                          amountLabel={usd(r.amountCents)}
+                          trainerName={`${r.user.firstName} ${r.user.lastName}`}
+                        />
+                        </div>
+                      ) : null}
                     </TableCell>
-                    <TableCell>{r.requestedAt.toLocaleDateString()}</TableCell>
-                    <TableCell>
+                    <TableCell className="hidden md:table-cell">{r.requestedAt.toLocaleDateString()}</TableCell>
+                    <TableCell className="hidden md:table-cell">
                       {payoutMethodLabel(r.paymentAccount)}
                     </TableCell>
-                    <TableCell className="tabular-nums font-medium">{usd(r.amountCents)}</TableCell>
+                    <TableCell className="hidden tabular-nums font-medium md:table-cell">{usd(r.amountCents)}</TableCell>
                     <TableCell>
                       <StatusBadge status={r.status} />
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="hidden text-right md:table-cell">
                       {canIssue ? (
                         <PayoutActions
                           canSend={sendable.has(r.provider)}

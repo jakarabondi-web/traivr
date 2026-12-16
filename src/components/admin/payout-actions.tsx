@@ -40,7 +40,7 @@ export function PayoutActions({
   const [declineOpen, setDeclineOpen] = useState(false);
 
   return (
-    <div className="flex items-center justify-end gap-2">
+    <div className="flex flex-wrap items-center gap-2 md:justify-end">
       {approveState.status === "success" && approveState.message ? (
         <span className="text-xs text-success">{approveState.message}</span>
       ) : null}
