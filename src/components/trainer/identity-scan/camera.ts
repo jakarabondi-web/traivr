@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 
 export type CameraProblem = "denied" | "missing" | "busy";
 
-/** The sharpest picture the back camera offers: an ID's print is tiny. */
-const FINE_PRINT = { width: { ideal: 3840 }, height: { ideal: 2160 }, focusMode: { ideal: "continuous" } } as MediaTrackConstraints;
+/** Sharp enough for an ID's small print, without the largest sizes that make some phones stutter. */
+const FINE_PRINT = { width: { ideal: 2560 }, height: { ideal: 1440 }, focusMode: { ideal: "continuous" } } as MediaTrackConstraints;
 
 /** Opens a camera for as long as the component is on screen, and always turns it off after. */
 export function useCamera(facing: "environment" | "user") {
@@ -32,7 +32,8 @@ export function useCamera(facing: "environment" | "user") {
         if (!live || !video.current) return stream.getTracks().forEach((t) => t.stop());
         video.current.srcObject = stream;
         track.current = stream.getVideoTracks()[0] ?? null;
-        await video.current.play();
+        // Some browsers leave this waiting for ever when another app has the camera.
+        await Promise.race([video.current.play(), new Promise((_, no) => setTimeout(() => no(new DOMException("", "TimeoutError")), 10_000))]);
         if (live) setReady(true);
         // Names are only given once the camera is allowed.
         const all = (await navigator.mediaDevices.enumerateDevices?.().catch(() => []))?.filter((d) => d.kind === "videoinput" && d.deviceId) ?? [];

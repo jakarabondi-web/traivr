@@ -3,17 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { after } from "next/server";
-import { z } from "zod";
 
-import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
 import { sendEmail } from "@/lib/email/client";
 import { identityWaitingEmail } from "@/emails/identity";
-import { ISSUING_COUNTRY_CODES } from "@/lib/identity/review/countries";
-import { IDENTITY_DOCUMENTS } from "@/lib/identity/review/documents";
-import { normaliseDocumentNumber } from "@/lib/identity/review/document-hash";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import { clientIpFromHeaders } from "@/lib/security/geolocation";
+import { scannerFor } from "@/server/services/identity-scan-access";
 import { ManualVerificationError, submitManualVerification } from "@/server/services/manual-identity-verification";
 
 export type ActionState = {
@@ -23,35 +19,23 @@ export type ActionState = {
   advice?: string[];
 };
 
-const details = z
-  .object({
-    country: z.string().refine((c) => ISSUING_COUNTRY_CODES.has(c), "Choose the country that issued your ID."),
-    number: z
-      .string()
-      .trim()
-      .max(40)
-      .refine((n) => normaliseDocumentNumber(n).length >= 5, "Enter the full number on your ID."),
-    expires: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/)
-      .refine((d) => !Number.isNaN(Date.parse(d)), "Check the expiry date.")
-      .nullable(),
-    noExpiry: z.boolean(),
-  })
-  .refine((d) => d.noExpiry || d.expires, "Enter the expiry date, or tick that your ID has none.")
-  .refine((d) => d.noExpiry || !d.expires || new Date(`${d.expires}T23:59:59Z`) > new Date(), "This ID has expired. Use one that is still valid.");
-
 export async function submitManualVerificationAction(
   _prev: ActionState,
   formData: FormData
 ): Promise<ActionState> {
-  const session = await auth();
-  if (!session?.user) return { status: "error", message: "Not signed in." };
+  const text = (key: string) => {
+    const v = formData.get(key);
+    return typeof v === "string" && v !== "" ? v : null;
+  };
+  const token = text("handoff");
+  const who = await scannerFor(token);
+  if (!who) {
+    return { status: "error", message: token ? "This link has run out. Show a new code on your computer and scan it again." : "You've been signed out. Sign in and try again." };
+  }
 
   const documentFile = formData.get("document");
   const selfieFile = formData.get("selfie");
   const backFile = formData.get("documentBack");
-  const kind = IDENTITY_DOCUMENTS.find(([key]) => key === formData.get("documentType"))?.[0] ?? null;
   const consented = formData.get("consent") === "true";
 
   if (!(documentFile instanceof File) || documentFile.size === 0) {
@@ -64,16 +48,8 @@ export async function submitManualVerificationAction(
     return { status: "error", message: "Consent is required to submit for manual review." };
   }
 
-  const parsed = details.safeParse({
-    country: formData.get("country") ?? "",
-    number: formData.get("number") ?? "",
-    expires: formData.get("expires") || null,
-    noExpiry: formData.get("noExpiry") === "true",
-  });
-  if (!parsed.success) return { status: "error", message: parsed.error.issues[0]?.message ?? "Check your ID details." };
-
   // Each try runs the photo checks, which are the costliest thing here.
-  const limited = await checkRateLimit({ bucket: "identity-submit", id: session.user.id, limit: 12, windowMs: 3_600_000 });
+  const limited = await checkRateLimit({ bucket: "identity-submit", id: who.id, limit: 12, windowMs: 3_600_000 });
   if (!limited.ok) return { status: "error", message: "Too many tries. Please wait an hour and try again." };
 
   const h = await headers();
@@ -82,21 +58,16 @@ export async function submitManualVerificationAction(
   let result: Awaited<ReturnType<typeof submitManualVerification>>;
   try {
     result = await submitManualVerification({
-      userId: session.user.id,
-      email: session.user.email!,
+      userId: who.id,
       documentFile,
       selfieFile,
-      documentBackFile: backFile instanceof File && backFile.size > 0 && kind !== "PASSPORT" ? backFile : null,
-      documentType: kind,
+      documentBackFile: backFile instanceof File && backFile.size > 0 ? backFile : null,
       documentScanned: formData.get("documentScanned") === "true",
       turnFiles: formData.getAll("turn").filter((f): f is File => f instanceof File && f.size > 0).slice(0, 4),
-      details: {
-        country: parsed.data.country,
-        number: parsed.data.number,
-        expires: parsed.data.noExpiry ? null : parsed.data.expires,
-      },
+      note: text("note"),
       sendAnyway: formData.get("sendAnyway") === "true",
-      consentVersion: "manual-v4",
+      idFaceTried: formData.get("idFaceTried") === "true",
+      consentVersion: "manual-v5",
       ipAddress: ip,
     });
   } catch (err) {
@@ -109,7 +80,7 @@ export async function submitManualVerificationAction(
   const { finish } = result;
   after(async () => {
     await finish();
-    await tellReviewers(session.user.id);
+    await tellReviewers(who.id);
   });
 
   revalidatePath("/trainer/verification");

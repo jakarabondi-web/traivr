@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cardSides, faceHint, glare, headYaw, movement } from "@/lib/identity/review/camera-guides";
+import { cardSides, faceHint, headYaw, movement } from "@/lib/identity/review/camera-guides";
 import { livenessTurns } from "@/lib/identity/review/liveness";
 
 process.env.AUTH_SECRET ??= "test-only-secret";
@@ -32,7 +32,7 @@ describe("face guidance", () => {
     expect(faceHint({ ...good, faces: 0 })).toBe("none");
     expect(faceHint({ ...good, faces: 2 })).toBe("many");
     expect(faceHint({ ...good, width: 0.2 })).toBe("closer");
-    expect(faceHint({ ...good, width: 0.8 })).toBe("back");
+    expect(faceHint({ ...good, width: 0.9 })).toBe("back");
     expect(faceHint({ ...good, centre: { x: 0.8, y: 0.45 } })).toBe("centre");
     expect(faceHint({ ...good, yaw: 0.2 })).toBe("straight");
   });
@@ -42,11 +42,10 @@ describe("face guidance", () => {
 });
 
 describe("picture checks", () => {
-  it("measures stillness and glare", () => {
+  it("measures stillness", () => {
     const a = scene(40, 40, null);
     expect(movement(a, a)).toBe(0);
     expect(movement(a, scene(40, 40, [0, 0, 40, 40]))).toBeGreaterThan(100);
-    expect(glare(new Uint8ClampedArray(100).fill(255))).toBe(1);
   });
 });
 

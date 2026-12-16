@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Sun, SwitchCamera } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Sun, SwitchCamera } from "lucide-react";
 
 import { faceHint, headYaw, TURNED_YAW, type FaceHint } from "@/lib/identity/review/camera-guides";
 import { photoQuality } from "@/lib/identity/review/face-score";
@@ -20,16 +20,12 @@ const HINTS: Record<Exclude<FaceHint, "ok">, string> = {
   dark: "Hold the phone closer, or find more light",
 };
 const HOLD_MS = 800;
-/** Outline, brows, nose, eyes and mouth of the 68 tracked points. */
-const LINES = [[0, 16], [17, 21], [22, 26], [27, 30], [31, 35], [36, 41], [42, 47], [48, 59]] as const;
-const CLOSED = new Set([36, 42, 48]);
 
 export type FaceScan = { front: File; turns: File[] };
 
-/** Follows the face live, takes a straight photo, then asks for head turns in the order the server chose. */
-export function FaceScanner({ turns, onDone, onProblem }: { turns: Turn[]; onDone: (scan: FaceScan) => void; onProblem: (p: CameraProblem) => void }) {
+/** Follows the face (nothing is drawn on it), takes a straight photo, then asks for head turns in the order the server chose. */
+export function FaceScanner({ turns, onDone, onProblem, onPhotoInstead }: { turns: Turn[]; onPhotoInstead: () => void; onDone: (scan: FaceScan) => void; onProblem: (p: CameraProblem) => void }) {
   const { video, ready, problem, nextCamera } = useCamera("user");
-  const overlay = useRef<HTMLCanvasElement>(null);
   const [hint, setHint] = useState("Starting the camera…");
   const [step, setStep] = useState(0);
   const [hold, setHold] = useState(0);
@@ -50,6 +46,7 @@ export function FaceScanner({ turns, onDone, onProblem }: { turns: Turn[]; onDon
     let at = 0;
     let since = 0;
     let lostAt = 0;
+    let wrongAt = 0;
     let ahead = 0;
     let darkSince = 0;
     let front: File | null = null;
@@ -66,8 +63,7 @@ export function FaceScanner({ turns, onDone, onProblem }: { turns: Turn[]; onDon
 
     const stop = loop(async () => {
       const v = video.current;
-      const o = overlay.current;
-      if (over || !v || !o) return;
+      if (over || !v) return;
       const track = await faceTracker();
       const view = toVideo(v, { x: 0, y: 0, w: v.clientWidth, h: v.clientHeight });
       const picture = grab(v, view, 480);
@@ -75,7 +71,6 @@ export function FaceScanner({ turns, onDone, onProblem }: { turns: Turn[]; onDon
       if (over) return;
 
       const main = faces.reduce<(typeof faces)[number] | null>((a, b) => (!a || b.box.w > a.box.w ? b : a), null);
-      draw(o, v, main?.points ?? null, picture.width, at > turns.length);
 
       const grey = greyOf(grab(v, view, 160));
       const yaw = main ? headYaw(main.points[0]!, main.points[16]!, main.points[30]!) : 0;
@@ -109,10 +104,14 @@ export function FaceScanner({ turns, onDone, onProblem }: { turns: Turn[]; onDon
       if (at === 0) {
         const advice = faceHint(look);
         if (advice !== "ok") {
+          // One stray reading doesn't undo a good hold.
+          wrongAt ||= now;
+          if (since && now - wrongAt < 350) return;
           since = 0;
           setHold(0);
           return setHint(HINTS[advice]);
         }
+        wrongAt = 0;
         since ||= now;
         setHint("Perfect. Hold still");
         setHold(Math.min(1, (now - since) / HOLD_MS));
@@ -142,7 +141,6 @@ export function FaceScanner({ turns, onDone, onProblem }: { turns: Turn[]; onDon
       if (at > turns.length && front) {
         over = true;
         setHint("Face scan complete");
-        draw(o, v, main?.points ?? null, picture.width, true);
         const scan = { front, turns: frames };
         setTimeout(() => finish.current(scan), 900);
       }
@@ -157,18 +155,17 @@ export function FaceScanner({ turns, onDone, onProblem }: { turns: Turn[]; onDon
   const turning = step > 0 && step < total ? turns[step - 1] : null;
   const complete = step >= total;
   return (
-    <div className="relative aspect-[3/4] max-h-[74vh] w-full overflow-hidden rounded-2xl bg-black">
+    <div className="absolute inset-0 overflow-hidden bg-black">
       {/* Mirrored, the way people expect to see themselves. Photos are saved unmirrored. */}
       <video ref={video} playsInline muted className="absolute inset-0 size-full -scale-x-100 object-cover" aria-label="Camera view" />
-      <canvas ref={overlay} className="pointer-events-none absolute inset-0 size-full -scale-x-100" aria-hidden />
-      <svg viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice" className="pointer-events-none absolute inset-0 size-full" aria-hidden>
+      <svg viewBox="0 0 300 400" preserveAspectRatio="xMidYMid meet" className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden>
         <defs>
-          <mask id="face-oval">
-            <rect x="-300" y="-400" width="900" height="1200" fill="white" />
+          <mask id="face-oval" maskUnits="userSpaceOnUse" x="-600" y="-800" width="1500" height="2000">
+            <rect x="-600" y="-800" width="1500" height="2000" fill="white" />
             <ellipse cx="150" cy="178" rx="98" ry="130" fill="black" />
           </mask>
         </defs>
-        <rect x="-300" y="-400" width="900" height="1200" fill={glow ? "#ffffff" : "rgba(4,10,24,0.62)"} mask="url(#face-oval)" />
+        <rect x="-600" y="-800" width="1500" height="2000" fill={glow ? "#ffffff" : "rgba(4,10,24,0.62)"} mask="url(#face-oval)" />
         <ellipse cx="150" cy="178" rx="103" ry="135" fill="none" stroke={glow ? "rgba(4,10,24,0.15)" : "rgba(255,255,255,0.3)"} strokeWidth="5" />
         {/* Starts at the top of the oval and fills clockwise. */}
         <path
@@ -195,57 +192,24 @@ export function FaceScanner({ turns, onDone, onProblem }: { turns: Turn[]; onDon
           <SwitchCamera className="size-5" />
         </button>
       ) : null}
+      {complete ? (
+        <span className="absolute inset-x-0 top-[38%] mx-auto flex size-20 items-center justify-center rounded-full bg-emerald-500 text-white duration-200 animate-in zoom-in-50" aria-hidden><Check className="size-11" strokeWidth={3} /></span>
+      ) : null}
       {turning ? (
         // The picture is mirrored, so their left is also the left of the screen.
         <span className={cn("absolute top-[42%] flex size-14 animate-pulse items-center justify-center rounded-full bg-sky-500 text-white", turning === "left" ? "left-3" : "right-3")} aria-hidden>
           {turning === "left" ? <ArrowLeft className="size-8" /> : <ArrowRight className="size-8" />}
         </span>
       ) : null}
-      <div className="absolute inset-x-0 bottom-0 space-y-2.5 p-4 text-center">
+      <div className="absolute inset-x-0 bottom-0 space-y-2.5 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-center">
         <p role="status" className="mx-auto w-fit rounded-full bg-black/70 px-4 py-2 text-base font-semibold text-white">{hint}</p>
         <div className="flex justify-center gap-1.5" aria-label={`Step ${Math.min(step + 1, total)} of ${total}`}>
           {Array.from({ length: total }, (_, i) => (
             <span key={i} className={cn("h-1.5 w-8 rounded-full", i < step ? "bg-emerald-400" : i === step ? "bg-sky-400" : glow ? "bg-black/15" : "bg-white/30")} />
           ))}
         </div>
+        <button type="button" onClick={onPhotoInstead} className={cn("min-h-10 text-sm underline", glow ? "text-black" : "text-white")}>Trouble scanning? Use a selfie</button>
       </div>
     </div>
   );
-}
-
-/** Draws the tracked points over the face, so people can see what is being followed. */
-function draw(canvas: HTMLCanvasElement, video: HTMLVideoElement, points: Array<{ x: number; y: number }> | null, sourceWidth: number, done: boolean) {
-  const ratio = Math.min(2, window.devicePixelRatio || 1);
-  const w = video.clientWidth * ratio;
-  const h = video.clientHeight * ratio;
-  if (canvas.width !== Math.round(w) || canvas.height !== Math.round(h)) {
-    canvas.width = Math.round(w);
-    canvas.height = Math.round(h);
-  }
-  const ctx = canvas.getContext("2d")!;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  if (!points) return;
-  const k = canvas.width / sourceWidth;
-  const colour = done ? "52,211,153" : "125,211,252";
-
-  ctx.strokeStyle = `rgba(${colour},0.55)`;
-  ctx.lineWidth = 1.5 * ratio;
-  for (const [a, b] of LINES) {
-    ctx.beginPath();
-    for (let i = a; i <= b; i++) ctx.lineTo(points[i]!.x * k, points[i]!.y * k);
-    if (CLOSED.has(a)) ctx.closePath();
-    ctx.stroke();
-  }
-  // A light passing down the face brightens the points it crosses.
-  const ys = points.map((p) => p.y * k);
-  const top = Math.min(...ys);
-  const span = Math.max(...ys) - top;
-  const sweep = top + ((performance.now() / 1400) % 1) * span;
-  for (const p of points) {
-    const near = Math.max(0, 1 - Math.abs(p.y * k - sweep) / (span * 0.18));
-    ctx.fillStyle = `rgba(${colour},${0.65 + 0.35 * near})`;
-    ctx.beginPath();
-    ctx.arc(p.x * k, p.y * k, (1.8 + 2 * near) * ratio, 0, Math.PI * 2);
-    ctx.fill();
-  }
 }

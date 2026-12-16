@@ -12,14 +12,17 @@ import { decryptField, encryptField } from "@/lib/security/field-encryption";
 import { currentBucket, readPrivateFile, removePrivateFile, storePrivateFile } from "@/lib/storage/private-files";
 import { analyseFaces, readDocument, type FaceAnalysis, type TurnFrame } from "@/server/services/identity-engine";
 
-export type SubmittedDetails = { country: string; number: string; expires: string | null };
+/** What was read from the ID. A gap is left for the reviewer to fill from the photo. */
+export type SubmittedDetails = { country: string | null; number: string | null; expires: string | null; noExpiry: boolean };
 
 export const sealDetails = (d: SubmittedDetails) => encryptField(JSON.stringify(d));
 
 export function openDetails(sealed: string | null): SubmittedDetails | null {
   if (!sealed) return null;
   try {
-    return JSON.parse(decryptField(sealed)) as SubmittedDetails;
+    const d = JSON.parse(decryptField(sealed)) as Omit<SubmittedDetails, "noExpiry"> & { noExpiry?: boolean };
+    // Older submissions had no separate answer: an empty date meant none.
+    return { ...d, noExpiry: d.noExpiry ?? d.expires === null };
   } catch (err) {
     console.error("[identity-precheck] details could not be opened:", err);
     return null;
@@ -33,12 +36,12 @@ export function qualityIssue(q: PhotoQuality): string | null {
 }
 
 /** What to ask the trainer to fix before the photos reach a reviewer. */
-export function retakeAdvice(f: FaceAnalysis): string[] {
+export function retakeAdvice(f: FaceAnalysis, told: { idFaceTried?: boolean } = {}): string[] {
   const out: string[] = [];
   const doc = qualityIssue(f.documentQuality);
   const selfie = qualityIssue(f.selfieQuality);
   if (doc) out.push(`Your ID photo ${doc}. Use good light and hold the phone still.`);
-  else if (!f.documentFace) out.push("We couldn't find the photo of your face on the ID. Show the side with your photo, with all four corners in view.");
+  else if (!f.documentFace && !told.idFaceTried) out.push("We couldn't find the photo of your face on the ID. Show the side with your photo, with all four corners in view.");
   if (selfie) out.push(`Your selfie ${selfie}. Face a window or lamp.`);
   else if (!f.selfieFace) out.push("We couldn't find your face in the selfie. Look straight at the camera and keep the paper below your chin.");
   else if (f.selfieFaces > 1) out.push("There's more than one person in your selfie. Take it on your own.");
@@ -117,16 +120,18 @@ export async function runPrecheck(
     name: readable && match ? match.result : "unreadable",
     missingNames: match?.missing ?? [],
     numberSeen: Boolean(
-      details && read && (numberAppears(details.number, read.text) || numberAppears(details.number, read.fields.number ?? ""))
+      details?.number && read && (numberAppears(details.number, read.text) || numberAppears(details.number, read.fields.number ?? ""))
     ),
     expirySeen: Boolean(
       details?.expires && read && (read.fields.expires === details.expires || [true, false].some((monthFirst) => datesIn(read.text, monthFirst).includes(details.expires!)))
     ),
-    noExpiry: details?.expires === null,
+    noExpiry: details?.noExpiry ?? false,
     sentAnyway: given?.sentAnyway ?? false,
     live: record.livenessAssetIds.length > 0 ? (faces?.turnsConfirmed ?? false) : null,
+    countryMissing: !details?.country,
+    expired: Boolean(details?.expires && details.expires < new Date().toISOString().slice(0, 10)),
     idUploaded: record.captureMethod === "LIVE_FACE",
-    backMissing: record.documentType !== null && record.documentType !== "PASSPORT" && !record.documentBackAssetId,
+    backMissing: record.documentType !== "PASSPORT" && !record.documentBackAssetId,
   };
 
   const reused = record.documentNumberHash

@@ -5,8 +5,10 @@ import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db/prisma";
 import { documentNumberHash } from "@/lib/identity/review/document-hash";
+import { openReading, photoPrint } from "@/lib/identity/handoff";
+import { documentKind } from "@/lib/identity/review/id-fields";
 import { livenessTurns } from "@/lib/identity/review/liveness";
-import { analyseFaces } from "@/server/services/identity-engine";
+import { analyseFaces, readDocument } from "@/server/services/identity-engine";
 import { retakeAdvice, runPrecheck, sealDetails, type SubmittedDetails } from "@/server/services/identity-precheck";
 import {
   currentBucket,
@@ -38,6 +40,24 @@ function assertImageBytes(label: string, b: Buffer) {
   if (!jpeg && !png && !webp) throw new ManualVerificationError(`${label} isn't a readable image. Take the photo again.`);
 }
 
+/** What the ID says, from our own reading of this exact photo and never from the browser. */
+async function detailsOf(userId: string, photo: Buffer, note: string | null): Promise<{ details: SubmittedDetails; kind: string | null }> {
+  const made = note ? openReading(note) : null;
+  if (made && made.userId === userId && made.photo === photoPrint(photo)) {
+    const { country, number, expires, noExpiry, kind } = made;
+    return { details: { country, number, expires, noExpiry }, kind };
+  }
+  const read = await readDocument(photo).catch((err) => {
+    console.error("[manual-identity] text reading failed:", err instanceof Error ? err.message : err);
+    return null;
+  });
+  const f = read?.fields;
+  return {
+    details: { country: f?.country ?? null, number: f?.number ?? null, expires: f?.expires ?? null, noExpiry: f?.noExpiry ?? false },
+    kind: read ? documentKind(read.text, Boolean(f?.number)) : null,
+  };
+}
+
 /**
  * The free, human-reviewed alternative to a vendor: a trainer uploads an ID
  * photo and a selfie directly, and an admin decides via reviewVerification()
@@ -51,18 +71,19 @@ function assertImageBytes(label: string, b: Buffer) {
  */
 export async function submitManualVerification(params: {
   userId: string;
-  email: string;
   documentFile: File;
   selfieFile: File;
   documentBackFile: File | null;
-  documentType: string | null;
   /** Their browser says the ID came from the live scanner. Only ever used to ask for more care, never less. */
   documentScanned: boolean;
   /** Head-turn frames from a live scan, in the order asked. Empty for uploads. */
   turnFiles: File[];
-  details: SubmittedDetails;
+  /** Our own sealed reading of this exact ID photo, if the scan already made one. */
+  note: string | null;
   /** The trainer was asked for better photos and chose to send these. */
   sendAnyway: boolean;
+  /** The scan already told them no face was found on the ID. Only ever spares them hearing it twice. */
+  idFaceTried?: boolean;
   consentVersion: string;
   ipAddress?: string;
 }): Promise<{ status: "retake"; advice: string[] } | { status: "submitted"; finish: () => Promise<void> }> {
@@ -109,6 +130,8 @@ export async function submitManualVerification(params: {
   const backBuffer = params.documentBackFile ? Buffer.from(await params.documentBackFile.arrayBuffer()) : null;
   if (backBuffer) assertImageBytes("Back of the ID", backBuffer);
 
+  const { details, kind } = await detailsOf(params.userId, documentBuffer, params.note);
+
   // Look at the photos before accepting them, so a bad one is fixed now rather
   // than after a reviewer's wait. If the check itself breaks, accept them: a
   // person will look either way.
@@ -118,7 +141,7 @@ export async function submitManualVerification(params: {
     console.error("[manual-identity] photo check unavailable:", err);
     return null;
   });
-  const advice = faces ? retakeAdvice(faces) : [];
+  const advice = faces ? retakeAdvice(faces, { idFaceTried: params.idFaceTried }) : [];
   // Never a hard stop: the detector misses some real faces, and that must not
   // lock anyone out.
   if (advice.length > 0 && !params.sendAnyway) return { status: "retake", advice };
@@ -173,7 +196,7 @@ export async function submitManualVerification(params: {
       captureMethod: !live ? "UPLOAD" : params.documentScanned ? "LIVE" : "LIVE_FACE",
       livenessAssetIds,
       documentBackAssetId: backAsset?.id ?? null,
-      documentType: params.documentType,
+      documentType: kind,
     };
 
     await tx.consentRecord.create({
@@ -195,8 +218,8 @@ export async function submitManualVerification(params: {
         selfieAssetId: selfieAsset.id,
         attempts: 1,
         submittedAt: new Date(),
-        submittedDetails: sealDetails(params.details),
-        documentNumberHash: documentNumberHash(params.details.country, params.details.number),
+        submittedDetails: sealDetails(details),
+        documentNumberHash: details.country && details.number ? documentNumberHash(details.country, details.number) : null,
         ...capture,
       },
       update: {
@@ -220,8 +243,8 @@ export async function submitManualVerification(params: {
         reviewedBy: null,
         reviewedAt: null,
         notes: null,
-        submittedDetails: sealDetails(params.details),
-        documentNumberHash: documentNumberHash(params.details.country, params.details.number),
+        submittedDetails: sealDetails(details),
+        documentNumberHash: details.country && details.number ? documentNumberHash(details.country, details.number) : null,
         ...capture,
         triage: null,
         precheck: Prisma.DbNull,

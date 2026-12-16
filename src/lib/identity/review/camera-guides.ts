@@ -35,8 +35,8 @@ export function faceHint(f: {
   if (f.faces === 0) return f.brightness < 45 ? "dark" : "none";
   if (f.faces > 1) return "many";
   if (f.width < 0.28) return "closer";
-  if (f.width > 0.66) return "back";
-  if (Math.abs(f.centre.x - 0.5) > 0.12 || Math.abs(f.centre.y - 0.5) > 0.16) return "centre";
+  if (f.width > 0.8) return "back";
+  if (Math.abs(f.centre.x - 0.5) > 0.15 || Math.abs(f.centre.y - 0.5) > 0.18) return "centre";
   if (f.brightness < 45) return "dark";
   return Math.abs(f.yaw) > FACING_YAW ? "straight" : "ok";
 }
@@ -81,11 +81,4 @@ export function movement(a: Uint8ClampedArray | Uint8Array, b: Uint8ClampedArray
   let sum = 0;
   for (let i = 0; i < a.length; i += 4) sum += Math.abs(a[i]! - b[i]!);
   return sum / Math.ceil(a.length / 4);
-}
-
-/** Share of the picture that is blown out: a reflection across the card. */
-export function glare(grey: Uint8ClampedArray | Uint8Array): number {
-  let n = 0;
-  for (const v of grey) if (v > 250) n++;
-  return n / Math.max(1, grey.length);
 }

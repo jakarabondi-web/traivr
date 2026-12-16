@@ -68,6 +68,8 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["@vladmandic/face-api", "@tensorflow/tfjs", "@tensorflow/tfjs-backend-wasm", "onnxruntime-node", "onnxruntime-web", "sharp"],
   outputFileTracingIncludes: {
     "/trainer/verification": identityEngineFiles,
+    // The phone link, /scan/[token]. Brackets would be read as a pattern.
+    "/scan/*": identityEngineFiles,
     "/admin/identity": identityEngineFiles,
   },
   // The ID photos and face scan, shrunk in the browser first. Vercel itself refuses

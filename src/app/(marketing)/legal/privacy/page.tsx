@@ -35,7 +35,7 @@ const SECTIONS: LegalSection[] = [
         <li><strong>Identity check:</strong> photos of your ID, photos from a face scan or a selfie, and your ID&apos;s number, expiry date and issuing country. The next section explains this in full.</li>
         <li><strong>Payments:</strong> what you earn and are paid, and where to pay you, such as an M-Pesa phone number.</li>
         <li><strong>Company accounts:</strong> company name, website, size, industry and contact person, plus projects, invoices and the team members added.</li>
-        <li><strong>Sign-in and security:</strong> IP address, browser type and sign-in times. Where a location check is needed, we also note an approximate location and whether a VPN seems to be in use. We never collect GPS location.</li>
+        <li><strong>Sign-in and security:</strong> IP address, browser type and sign-in times. Where a location check is needed, we also note an approximate location and whether a VPN seems to be in use. We never collect GPS location. We also note how an ID scan went, such as the kind of phone and how long it took, so we can fix problems. Those notes hold no photos or ID details.</li>
         <li><strong>Messages:</strong> what you send to support or through our contact form.</li>
       </ul>
     ),

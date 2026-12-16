@@ -7,55 +7,65 @@ import { useRouter } from "next/navigation";
 import { Smartphone } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { phoneScanLink } from "@/server/actions/identity-scan";
 import { isTouchDevice } from "./camera";
 
 const never = () => () => {};
+/** Renewed before the link inside it runs out. */
+const RENEW_MS = 12 * 60_000;
 
 /**
- * Computers only: a code that opens this page on a phone. It carries no
- * sign-in, so a photographed code gives nothing away; they sign in there.
+ * Computers only: a code that carries the scan on to a phone. The link opens
+ * this one ID check without signing in, for 15 minutes or until it is sent.
  */
-export function PhoneHandoff({ showCode = false, note }: { /** Show the code without being asked, when this computer can't scan. */ showCode?: boolean; note?: string }) {
+export function PhoneHandoff({ showCode = false }: { showCode?: boolean }) {
   const router = useRouter();
   const onComputer = useSyncExternalStore(never, () => !isTouchDevice(), () => false);
   const [code, setCode] = useState<string | null>(null);
+  const [wanted, setWanted] = useState(showCode);
+  const [failed, setFailed] = useState(false);
 
-  // Moves this screen on once the phone has sent everything.
-  useEffect(() => {
-    if (!code) return;
-    const timer = setInterval(() => router.refresh(), 5000);
-    return () => clearInterval(timer);
-  }, [code, router]);
-
-  const open = useCallback(async () => {
-    const { toDataURL } = await import("qrcode");
-    setCode(await toDataURL(`${window.location.origin}/trainer/verification`, { width: 400, margin: 1 }));
+  const draw = useCallback(async () => {
+    try {
+      const [path, { toDataURL }] = await Promise.all([phoneScanLink(), import("qrcode")]);
+      if (!path) throw new Error("no link");
+      setCode(await toDataURL(window.location.origin + path, { width: 560, margin: 1, errorCorrectionLevel: "L" }));
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
   }, []);
 
   useEffect(() => {
-    if (!showCode) return;
-    const soon = setTimeout(() => void open(), 0);
-    return () => clearTimeout(soon);
-  }, [showCode, open]);
+    if (!onComputer || !wanted) return;
+    const first = setTimeout(() => void draw(), 0);
+    const renew = setInterval(() => void draw(), RENEW_MS);
+    // Moves this screen on once the phone has sent everything.
+    const look = setInterval(() => router.refresh(), 5000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(renew);
+      clearInterval(look);
+    };
+  }, [onComputer, wanted, draw, router]);
 
   // Nothing is drawn until the browser says this isn't a phone.
   if (!onComputer) return null;
-
   return (
-    <div className="rounded-lg border border-border p-4">
-      {code ? (
-        <div className="flex items-center gap-4">
-          <img src={code} alt="Code that opens this page on your phone" className="size-36 rounded-md bg-white" />
-          <div className="space-y-1 text-sm">
-            <p className="font-medium">Point your phone&apos;s camera at this</p>
-            {note ? <p className="text-muted-foreground">{note}</p> : null}
-            <p className="text-muted-foreground">Sign in with the same account and finish there. This page updates when you&apos;re done.</p>
+    <div className="rounded-xl border border-primary/40 bg-primary/5 p-4">
+      {wanted && !failed ? (
+        <div className="flex items-center gap-5">
+          {code ? <img src={code} alt="Code that carries this on to your phone" className="size-44 shrink-0 rounded-md bg-white" /> : <span className="size-44 shrink-0 animate-pulse rounded-md bg-muted" />}
+          <div className="space-y-1.5 text-sm">
+            <p className="text-base font-semibold">Use your phone. It&apos;s quicker.</p>
+            <p className="text-muted-foreground">Point your phone&apos;s camera at the code and tap the link. No need to sign in again.</p>
+            <p className="text-muted-foreground">This page updates when you&apos;re done. Don&apos;t share the code.</p>
           </div>
         </div>
       ) : (
         <div className="flex items-center justify-between gap-3">
-          <p className="text-sm"><span className="font-medium">Easier on your phone?</span> <span className="text-muted-foreground">Phone cameras scan better.</span></p>
-          <Button type="button" variant="outline" onClick={() => void open()}><Smartphone className="size-4" /> Continue on phone</Button>
+          <p className="text-sm">{failed ? "The code couldn't be made." : "Easier on your phone?"}</p>
+          <Button type="button" variant="outline" onClick={() => { setFailed(false); setWanted(true); }}><Smartphone className="size-4" /> {failed ? "Try again" : "Continue on phone"}</Button>
         </div>
       )}
     </div>

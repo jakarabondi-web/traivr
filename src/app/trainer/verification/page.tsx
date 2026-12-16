@@ -7,7 +7,6 @@ import { prisma } from "@/lib/db/prisma";
 import { isDisallowedSimulatedIdentity, simulationsAllowed } from "@/lib/simulation";
 import { getIdentityProvider } from "@/lib/identity";
 import { isPrivateStorageAvailable } from "@/lib/storage/private-files";
-import { ISSUING_COUNTRIES } from "@/lib/identity/review/countries";
 import { livenessTurns } from "@/lib/identity/review/liveness";
 import { selfieCode } from "@/lib/identity/selfie-code";
 import { credentialExpiryStatus, daysUntil } from "@/lib/utils/credential-expiry";
@@ -156,7 +155,6 @@ export default async function VerificationPage() {
           </CardHeader>
           <CardContent className="pb-6">
             <LiveScan
-              countries={ISSUING_COUNTRIES}
               code={selfieCode(session.user.id, priorAttempts)}
               turns={livenessTurns(session.user.id, priorAttempts)}
             />

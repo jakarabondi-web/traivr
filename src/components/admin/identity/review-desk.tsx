@@ -72,7 +72,7 @@ export function ReviewDesk(props: {
   turnFrames: Array<{ url: string; turn: "left" | "right" }>;
   countries: Array<{ code: string; name: string }>;
   /** What the trainer typed about their ID. */
-  details: { country: string; number: string; expires: string | null } | null;
+  details: { country: string | null; number: string | null; expires: string | null; noExpiry: boolean } | null;
   /** Results already worked out on the server; without them this screen checks the photos itself. */
   prepared: { precheck: Precheck; documentFaceUrl: string | null; selfieFaceUrl: string | null } | null;
 }) {
@@ -120,7 +120,7 @@ export function ReviewDesk(props: {
   const [numberSuggested, setNumberSuggested] = useState(false);
   const [expires, setExpires] = useState(details?.expires ?? "");
   const [expirySuggested, setExpirySuggested] = useState(false);
-  const [noExpiry, setNoExpiry] = useState(details !== null && details.expires === null);
+  const [noExpiry, setNoExpiry] = useState(details?.noExpiry ?? false);
   const [duplicates, setDuplicates] = useState<{ key: string; matches: Array<{ name: string; status: string }> } | null>(null);
 
   const [checks, setChecks] = useState([false, false, false, false]);
@@ -128,7 +128,7 @@ export function ReviewDesk(props: {
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
-  const touched = useRef({ number: details !== null, expires: details !== null });
+  const touched = useRef({ number: Boolean(details?.number), expires: Boolean(details?.expires) || Boolean(details?.noExpiry) });
   const [heldBy, setHeldBy] = useState<string | null>(null);
 
   // Let colleagues know this one is being looked at.
@@ -381,7 +381,7 @@ export function ReviewDesk(props: {
 
               {face?.documentIssue ? <Finding tone="warn" title={`The ID photo ${face.documentIssue}`} /> : null}
               {face?.selfieIssue ? <Finding tone="warn" title={`The selfie ${face.selfieIssue}`} /> : null}
-              {text.state === "done" && text.value.numberSeen === true ? <Finding tone="good" title="The ID number matches the photo" /> : null}
+              {text.state === "done" && text.value.numberSeen === true ? <Finding tone="good" title="The ID number was read from the photo" /> : null}
               {text.state === "done" && text.value.numberSeen === false ? <Finding tone="warn" title="The ID number wasn't found in the photo" detail="Check it against the ID before approving." /> : null}
 
               {expired ? <Finding tone="bad" title="This ID has expired" /> : null}
@@ -410,7 +410,7 @@ export function ReviewDesk(props: {
               <Input id="id-number" value={number} autoComplete="off" autoCapitalize="characters"
                 onChange={(e) => { touched.current.number = true; setNumberSuggested(false); setNumber(e.target.value); }} />
               <p className="text-xs text-muted-foreground">
-                {numberSuggested ? "Read from the photo. Check it against the ID. " : details ? "Given by the trainer. Check it against the ID. " : ""}Saved only as a scrambled code.
+                {numberSuggested ? "Read from the photo. Check it against the ID. " : details?.number ? "Read from the photo. Check it against the ID. " : ""}Saved only as a scrambled code.
               </p>
             </div>
             <div className="space-y-1.5">

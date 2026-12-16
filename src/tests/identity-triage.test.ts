@@ -12,7 +12,7 @@ describe("triage", () => {
     expect(triageOf(good, false)).toBe("READY");
     const flaws: Partial<Precheck>[] = [
       { face: "unclear" }, { face: "different" }, { face: "unavailable" }, { selfieFaces: 2 }, { name: "partial" }, { name: "none" },
-      { name: "unreadable" }, { numberSeen: false }, { expirySeen: false }, { documentIssue: "looks blurry" }, { selfieIssue: "is very dark" }, { sentAnyway: true }, { live: false }, { live: null }, { idUploaded: true }, { backMissing: true },
+      { name: "unreadable" }, { numberSeen: false }, { expirySeen: false }, { documentIssue: "looks blurry" }, { selfieIssue: "is very dark" }, { sentAnyway: true }, { live: false }, { live: null }, { idUploaded: true }, { backMissing: true }, { countryMissing: true }, { expired: true },
     ];
     for (const flaw of flaws) {
       expect(triageOf({ ...good, ...flaw }, false), JSON.stringify(flaw)).toBe("LOOK");

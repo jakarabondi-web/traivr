@@ -143,7 +143,7 @@ export function evaluateTrainerGate(input: {
       };
     }
 
-    // Submitted and with the provider. Distinct from "not started" on
+    // Submitted and waiting for a decision. Distinct from "not started" on
     // purpose: telling someone who already uploaded their documents that
     // verification "takes about two minutes" reads as though nothing was
     // received, and sends them to re-submit work they have already done.
@@ -153,7 +153,7 @@ export function evaluateTrainerGate(input: {
         stage: "identity_processing",
         title: "We're reviewing your documents",
         message:
-          "Your ID and selfie are with our verification provider. Most checks finish in a few minutes — we'll email you the moment there's a result.",
+          "Your ID and face scan are with our review team. We'll email you the moment there's a result.",
         actionHref: "/trainer/verification",
         actionLabel: "View status",
       };

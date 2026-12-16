@@ -50,7 +50,7 @@ const STEPS: { key: OnboardingStepKey; label: string; description: string; href?
   {
     key: "identity",
     label: "Identity",
-    description: "Upload a photo ID and take a selfie to confirm it's you — the last step before paid work.",
+    description: "Scan your ID and your face with your camera to confirm it's you — the last step before paid work.",
     href: "/trainer/verification",
   },
   {

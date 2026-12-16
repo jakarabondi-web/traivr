@@ -34,9 +34,10 @@ vi.mock("@/lib/storage/s3", () => ({
 }));
 
 const analyseFaces = vi.fn();
+const readDocument = vi.fn();
 vi.mock("@/server/services/identity-engine", () => ({
   analyseFaces: (...a: unknown[]) => analyseFaces(...a),
-  readDocument: vi.fn(),
+  readDocument: (...a: unknown[]) => readDocument(...a),
 }));
 
 const { submitManualVerification, ManualVerificationError } = await import(
@@ -53,6 +54,7 @@ beforeEach(() => {
   vi.unstubAllEnvs();
   vi.stubEnv("AUTH_SECRET", "test-only-secret");
   analyseFaces.mockReset().mockResolvedValue(goodFaces);
+  readDocument.mockReset().mockResolvedValue({ text: "REPUBLIC OF KENYA", fields: { country: "KE", number: "23456789", expires: null, noExpiry: false } });
   identityVerificationFindUnique.mockReset().mockResolvedValue(null);
   fileAssetCreate.mockReset().mockImplementation(({ data }: { data: Record<string, unknown> }) =>
     Promise.resolve({ id: `asset-${data.key}`, ...data })
@@ -76,13 +78,11 @@ beforeEach(() => {
 
 const baseParams = {
   userId: "user-1",
-  email: "trainer@example.com",
-  consentVersion: "manual-v3",
-  details: { country: "KE", number: "23456789", expires: null },
+  consentVersion: "manual-v5",
+  note: null as string | null,
   sendAnyway: false,
   turnFiles: [],
   documentBackFile: null,
-  documentType: "NATIONAL_ID",
   documentScanned: false,
 };
 
@@ -207,6 +207,12 @@ describe("photo check before accepting", () => {
     expect(uploadPrivateFile).not.toHaveBeenCalled();
   });
 
+  it("doesn't repeat what the camera already told them about the ID", async () => {
+    analyseFaces.mockResolvedValue({ ...goodFaces, documentFace: null, documentFaces: 0 });
+    expect((await submitManualVerification({ ...baseParams, ...files() })).status).toBe("retake");
+    expect((await submitManualVerification({ ...baseParams, ...files(), idFaceTried: true })).status).toBe("submitted");
+  });
+
   it("never locks anyone out: the same photos can be sent anyway", async () => {
     analyseFaces.mockResolvedValue({ ...goodFaces, selfieFace: null, selfieFaces: 0 });
     const result = await submitManualVerification({ ...baseParams, ...files(), sendAnyway: true });
@@ -250,6 +256,30 @@ describe("photo check before accepting", () => {
   it("stores the ID number only encrypted or hashed", async () => {
     await submitManualVerification({ ...baseParams, ...files() });
     expect(JSON.stringify(identityVerificationUpsert.mock.calls)).not.toContain("23456789");
+    expect(identityVerificationUpsert.mock.calls[0]![0].create.documentNumberHash).toBeTruthy();
+  });
+
+  it("uses our sealed reading of this photo, and ignores one made for another", async () => {
+    const { photoPrint, sealReading } = await import("@/lib/identity/handoff");
+    const f = files();
+    const reading = { userId: "user-1", photo: photoPrint(Buffer.from(await f.documentFile.arrayBuffer())), country: "UG", number: "CM900", expires: null, noExpiry: true, kind: "DRIVERS_LICENCE" };
+    const kind = () => identityVerificationUpsert.mock.calls.at(-1)![0].create.documentType;
+    await submitManualVerification({ ...baseParams, ...f, note: sealReading(reading) });
+    expect(kind()).toBe("DRIVERS_LICENCE");
+    expect(readDocument).not.toHaveBeenCalled();
+    for (const wrong of [{ photo: "other" }, { userId: "someone-else" }]) {
+      await submitManualVerification({ ...baseParams, ...f, note: sealReading({ ...reading, ...wrong }) });
+      expect(kind()).toBe("NATIONAL_ID");
+    }
+    await submitManualVerification({ ...baseParams, ...f, note: "made-up" });
+    expect(readDocument).toHaveBeenCalledTimes(3);
+  });
+
+  it("still goes to a person when nothing on the ID can be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    readDocument.mockRejectedValue(new Error("reader down"));
+    expect((await submitManualVerification({ ...baseParams, ...files() })).status).toBe("submitted");
+    expect(identityVerificationUpsert.mock.calls[0]![0].create).toMatchObject({ documentNumberHash: null, documentType: null });
   });
 });
 

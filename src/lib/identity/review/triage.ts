@@ -21,6 +21,10 @@ export type Precheck = {
   live: boolean | null;
   /** Face scanned live, but the ID came from a photo or file. Absent on older checks. */
   idUploaded?: boolean;
+  /** The country couldn't be read, so a person has to choose it. */
+  countryMissing?: boolean;
+  /** The date read from the ID has passed. */
+  expired?: boolean;
   /** An ID card sent without its back. */
   backMissing?: boolean;
 };
@@ -40,6 +44,8 @@ export function concerns(p: Precheck): string[] {
   else if (p.name !== "match") out.push(p.name === "partial" ? "Only part of name found" : "Name not found on ID");
   if (p.name !== "unreadable" && !p.numberSeen) out.push("ID number not found in photo");
   if (p.name !== "unreadable" && !p.noExpiry && !p.expirySeen) out.push("Expiry date not found in photo");
+  if (p.countryMissing) out.push("Issuing country not read");
+  if (p.expired) out.push("ID may be out of date");
   if (p.documentIssue) out.push(`ID photo ${p.documentIssue}`);
   if (p.selfieIssue) out.push(`Selfie ${p.selfieIssue}`);
   if (p.live === false) out.push("Head turns not confirmed");

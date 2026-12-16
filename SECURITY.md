@@ -79,8 +79,8 @@ BIPA scope for as long as the images exist. Two things bound that exposure:
   when a trainer submits, with the reviewer's browser as a fallback
   (`src/lib/identity/review/compare-faces.ts`). No photo goes to a third party.
   Descriptors live only inside those two functions: never return, log, or store
-  one. Until a decision we hold the photos, two face crops, what the trainer
-  typed (all encrypted) and the check results; afterwards, one similarity score,
+  one. Until a decision we hold the photos, two face crops, what our server
+  read from the ID (all encrypted) and the check results; afterwards, one similarity score,
   the decision and the hashed ID number. Searching one face against every
   account (1:N) is deliberately not built, because it would mean storing
   templates.
@@ -95,7 +95,17 @@ BIPA scope for as long as the images exist. Two things bound that exposure:
   (ISO 30107-3): a replayed video or a deepfake fed in as a camera may pass, so
   never describe it as certified, and uploads without a scan never reach the
   quick queue.
-- **The scan that fills in the form stores nothing** (`src/server/actions/identity-scan.ts`).
+- **Details come from our server's reading, never from the browser.** While the
+  ID is lined up, frames are read and thrown away (`src/server/actions/identity-scan.ts`).
+  The browser gets back only whether it worked, plus the reading sealed to that
+  account and that exact photo (`src/lib/identity/handoff.ts`). Nobody confirms or
+  types details; anything unread goes to "Look closer".
+- **The phone link is a sign-in for one task.** The code on a computer opens
+  `/scan/<token>` without a password. The token is encrypted, lasts 15 minutes,
+  stops once photos are sent, and gives access to nothing but sending that
+  account's ID check. The page shows a first name and never any ID details.
+- **Scan diagnostics hold no personal details**: what happened, how long it took,
+  camera size and kind of device (`noteScan`). Keep it that way.
   ID text is read on our own server (`src/server/services/identity-ocr.ts`); no
   photo goes to an outside service.
 - **The photo check at upload is never a hard stop.** The detector misses some
@@ -105,7 +115,7 @@ BIPA scope for as long as the images exist. Two things bound that exposure:
   Never wire it to approve or reject. The tool's reading is written to the audit
   log beside each decision so patterns of error can be found.
 - **It is still biometric processing**, even without storage. Consent text is
-  versioned (`manual-v4`); the published privacy policy must cover it before
+  versioned (`manual-v5`); the published privacy policy must cover it before
   real submissions.
 - **ID numbers are kept only as a keyed hash** (`documentNumberHash`), to catch
   one ID used on two accounts.

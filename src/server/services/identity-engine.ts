@@ -138,6 +138,78 @@ export type FaceAnalysis = {
 
 export type TurnFrame = { photo: Buffer; turn: Turn };
 
+/** The face search shared by the full analysis and the quick look during a scan, so both always agree. */
+function faceTools({ faceapi, tf }: Awaited<ReturnType<typeof load>>) {
+  const options = new faceapi.SsdMobilenetv1Options({ minConfidence: 0.45 });
+
+  const withTensor = async <T>(raw: Raw, job: (input: never) => Promise<T>): Promise<T> => {
+    const tensor = tf.tensor3d(new Uint8Array(raw.data), [raw.height, raw.width, 3], "int32");
+    try {
+      return await job(tensor as never);
+    } finally {
+      tensor.dispose();
+    }
+  };
+
+  const find = async (photo: Buffer, knownTurn?: number) => {
+    let best = { rotation: 0, score: -1 };
+    for (const rotation of knownTurn === undefined ? [0, 90, 270, 180] : [knownTurn]) {
+      const found = await withTensor(await pixels(photo, rotation, 900), async (t) => {
+        return await faceapi.detectSingleFace(t, options).withFaceLandmarks();
+      });
+      if (!found) continue;
+      const score = uprightScore(
+        found.detection.score,
+        centre(found.landmarks.getLeftEye()),
+        centre(found.landmarks.getRightEye()),
+        centre(found.landmarks.getMouth())
+      );
+      if (score > best.score) best = { rotation, score };
+      // Plainly upright: no need to try the other turns.
+      if (best.score > 0.85) break;
+    }
+    if (best.score < 0) return null;
+
+    const raw = await pixels(photo, best.rotation, 1600);
+    const faces = await withTensor(raw, async (t) => {
+      return await faceapi.detectAllFaces(t, options).withFaceLandmarks().withFaceDescriptors();
+    });
+    if (faces.length === 0) return null;
+    const main = faces.reduce((a, b) => (b.detection.box.area > a.detection.box.area ? b : a));
+    return {
+      rotation: best.rotation,
+      count: faces.filter((f) => f.detection.box.area > main.detection.box.area * 0.4).length,
+      crop: await alignedCrop(raw, centre(main.landmarks.getLeftEye()), centre(main.landmarks.getRightEye())),
+      descriptor: main.descriptor,
+      yaw: headYaw(main.landmarks.positions[0]!, main.landmarks.positions[16]!, main.landmarks.positions[30]!),
+    };
+  };
+  return { faceapi, options, withTensor, find };
+}
+
+/**
+ * Whether the portrait on an ID can be found: the first, quick step of the
+ * search the full analysis runs later. `rotation` is which way up the reader
+ * found the print. Easier to satisfy than the full search, because it only
+ * decides whether to ask someone to scan again. Nothing is kept.
+ */
+export function documentShowsFace(document: Buffer, rotation: number, minConfidence = 0.3): Promise<boolean> {
+  return inTurn(async () => {
+    const { withTensor, faceapi } = faceTools(await getEngine());
+    const options = new faceapi.SsdMobilenetv1Options({ minConfidence });
+    for (const turn of [rotation, ...[0, 90, 270, 180].filter((r) => r !== rotation)]) {
+      const found = await withTensor(await pixels(document, turn, 900), async (t) => Boolean(await faceapi.detectSingleFace(t, options)));
+      if (found) return true;
+      // The print has already said which way is up; the other turns are only for when it can't.
+      if (turn === rotation && rotation !== 0) break;
+    }
+    return false;
+  });
+}
+
+/** Loads the face models ahead of the first look. */
+export const warmFaces = () => getEngine().then(() => undefined);
+
 export function analyseFaces(
   document: Buffer,
   selfie: Buffer,
@@ -145,50 +217,7 @@ export function analyseFaces(
 ): Promise<FaceAnalysis> {
   return inTurn(async () => {
     const { faceapi, tf } = await getEngine();
-    const options = new faceapi.SsdMobilenetv1Options({ minConfidence: 0.45 });
-
-    const withTensor = async <T>(raw: Raw, job: (input: never) => Promise<T>): Promise<T> => {
-      const tensor = tf.tensor3d(new Uint8Array(raw.data), [raw.height, raw.width, 3], "int32");
-      try {
-        return await job(tensor as never);
-      } finally {
-        tensor.dispose();
-      }
-    };
-
-    const find = async (photo: Buffer, knownTurn?: number) => {
-      let best = { rotation: 0, score: -1 };
-      for (const rotation of knownTurn === undefined ? [0, 90, 270, 180] : [knownTurn]) {
-        const found = await withTensor(await pixels(photo, rotation, 900), async (t) => {
-          return await faceapi.detectSingleFace(t, options).withFaceLandmarks();
-        });
-        if (!found) continue;
-        const score = uprightScore(
-          found.detection.score,
-          centre(found.landmarks.getLeftEye()),
-          centre(found.landmarks.getRightEye()),
-          centre(found.landmarks.getMouth())
-        );
-        if (score > best.score) best = { rotation, score };
-        // Plainly upright: no need to try the other turns.
-        if (best.score > 0.85) break;
-      }
-      if (best.score < 0) return null;
-
-      const raw = await pixels(photo, best.rotation, 1600);
-      const faces = await withTensor(raw, async (t) => {
-        return await faceapi.detectAllFaces(t, options).withFaceLandmarks().withFaceDescriptors();
-      });
-      if (faces.length === 0) return null;
-      const main = faces.reduce((a, b) => (b.detection.box.area > a.detection.box.area ? b : a));
-      return {
-        rotation: best.rotation,
-        count: faces.filter((f) => f.detection.box.area > main.detection.box.area * 0.4).length,
-        crop: await alignedCrop(raw, centre(main.landmarks.getLeftEye()), centre(main.landmarks.getRightEye())),
-        descriptor: main.descriptor,
-        yaw: headYaw(main.landmarks.positions[0]!, main.landmarks.positions[16]!, main.landmarks.positions[30]!),
-      };
-    };
+    const { options, withTensor, find } = faceTools({ faceapi, tf });
 
     const a = await find(document, documentTurn);
     const b = await find(selfie);

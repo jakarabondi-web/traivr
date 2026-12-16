@@ -164,7 +164,7 @@ export async function nextQuickCard(holding: string[]): Promise<{ card: QuickCar
     const next = await claimNextReady(me.id, held);
     if (!next) return { card: null, remaining: 0 };
     const details = openDetails(next.submittedDetails);
-    if (!details || !next.documentFaceAssetId || !next.selfieFaceAssetId || !next.documentAssetId || !next.selfieAssetId) {
+    if (!details?.country || !details.number || !next.documentFaceAssetId || !next.selfieFaceAssetId || !next.documentAssetId || !next.selfieAssetId) {
       // Not enough to show on one card; the full screen can handle it.
       await prisma.identityVerification.updateMany({
         where: { userId: next.userId, status: "PENDING" },
@@ -205,7 +205,7 @@ const quickDecision = z.discriminatedUnion("approve", [
   }),
 ]);
 
-/** Approve or reject from the quick screen, using the details the trainer gave. */
+/** Approve or reject from the quick screen, using the details read from the ID. */
 export async function decideQuick(input: z.input<typeof quickDecision>): Promise<{ ok: true } | { ok: false; message: string }> {
   const me = await reviewer();
   const parsed = quickDecision.safeParse(input);
@@ -216,7 +216,7 @@ export async function decideQuick(input: z.input<typeof quickDecision>): Promise
   const details = openDetails(record?.submittedDetails ?? null);
   if (!record || record.status !== "PENDING") return { ok: false, message: "This ID check has already been decided." };
   // One tap is only for submissions the checks found nothing wrong with.
-  if (d.approve && (record.triage !== "READY" || !details)) {
+  if (d.approve && (record.triage !== "READY" || !details?.country || !details.number)) {
     return { ok: false, message: "This one needs the full review screen." };
   }
 

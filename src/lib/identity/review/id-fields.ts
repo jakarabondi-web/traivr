@@ -284,3 +284,12 @@ export function readFields(lines: PrintedLine[], now = new Date()): IdFields {
   const noExpiry = !expiry && country === "KE" && /SERIALNUMBER/.test(page) && !/EXPIR|KUISHA/.test(page);
   return { country, number: (number ?? only)?.value ?? null, numberChoices: loose.length > 1 ? loose.map((l) => l.value) : [], expires: expiry?.value ?? null, noExpiry, from: { number: (number ?? only)?.line ?? null, expires: expiry?.line ?? null } };
 }
+
+/** What sort of ID the print says it is. Null when there's too little to tell. */
+export function documentKind(text: string, hasNumber: boolean): "PASSPORT" | "DRIVERS_LICENCE" | "RESIDENCE_PERMIT" | "NATIONAL_ID" | null {
+  const t = text.toUpperCase();
+  if (/^P[A-Z<][A-Z<]{3}[A-Z]+<|\bPASSPORT\b|PASSEPORT|PASAPORTE|REISEPASS/m.test(t)) return "PASSPORT";
+  if (/DRIV(?:ER|ING).{0,4}\s?LICEN[CS]E|PERMIS DE CONDUIRE|F[UÜ]HRERSCHEIN/.test(t)) return "DRIVERS_LICENCE";
+  if (/PERMANENT\s?RESIDENT|RESIDEN(?:CE|T)\s?PERMIT|TITRE DE S[EÉ]JOUR/.test(t)) return "RESIDENCE_PERMIT";
+  return hasNumber ? "NATIONAL_ID" : null;
+}
