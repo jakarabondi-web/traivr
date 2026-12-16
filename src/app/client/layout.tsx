@@ -1,6 +1,8 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
 import { getTenant } from "@/server/services/tenant";
+import { hasAcceptedDpa } from "@/server/services/data-agreement";
+import { DataAgreementNotice } from "@/components/client/data-agreement-notice";
 import { ClientShell } from "@/components/client/client-shell";
 import { OrganizationSetupForm } from "@/components/client/organization-setup-form";
 import { LogoLockup } from "@/components/shared/logo-lockup";
@@ -31,11 +33,12 @@ export default async function ClientLayout({ children }: { children: React.React
     );
   }
 
-  const [activeProjects, readyExports] = await Promise.all([
+  const [activeProjects, readyExports, accepted] = await Promise.all([
     prisma.project.count({ where: { organizationId: tenant.organizationId, status: "ACTIVE" } }),
     prisma.export.count({
       where: { status: "READY", dataset: { organizationId: tenant.organizationId } },
     }),
+    hasAcceptedDpa(tenant.organizationId),
   ]);
 
   return (
@@ -46,6 +49,7 @@ export default async function ClientLayout({ children }: { children: React.React
       activeProjects={activeProjects}
       readyExports={readyExports}
     >
+      {accepted ? null : <DataAgreementNotice canAccept={tenant.isOrgAdmin} />}
       {children}
     </ClientShell>
   );

@@ -25,7 +25,8 @@ export async function fileToPhoto(file: File, maxEdge = 2000, maxBytes = 1_400_0
 async function firstPage(file: File): Promise<File> {
   // The legacy build, because older phones lack what the modern one needs.
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.min.mjs");
-  pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/identity/pdf/pdf.worker.min.mjs";
+  // The version keeps a browser from pairing this with a worker it cached earlier.
+  pdfjs.GlobalWorkerOptions.workerSrc = `/vendor/identity/pdf/pdf.worker.min.mjs?v=${pdfjs.version}`;
   const job = pdfjs.getDocument({ data: await file.arrayBuffer() });
   try {
     const page = await (await job.promise).getPage(1);

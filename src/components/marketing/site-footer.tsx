@@ -35,6 +35,7 @@ const COLUMNS: Array<{ title: string; links: Array<{ href: string; label: string
     links: [
       { href: "/legal/privacy", label: "Privacy" },
       { href: "/legal/terms", label: "Terms" },
+      { href: "/legal/data-processing", label: "Data processing agreement" },
       { href: "/legal/sla", label: "Service level agreement" },
       { href: "/security/sub-processors", label: "Sub-processors" },
       { href: "/legal/cookies", label: "Cookies" },

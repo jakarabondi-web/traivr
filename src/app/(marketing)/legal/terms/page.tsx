@@ -122,7 +122,7 @@ const SECTIONS: LegalSection[] = [
     body: (
       <ul>
         <li><strong>Your content:</strong> you keep your rights in what you upload. You let us, and the trainers on your projects, use it to deliver the work. You confirm you have the right to share it.</li>
-        <li><strong>Personal and sensitive content:</strong> don&apos;t upload people&apos;s personal data unless the project needs it and the law allows it. Tell us before launch if a project contains upsetting, dangerous or regulated material.</li>
+        <li><strong>Personal and sensitive content:</strong> don&apos;t upload people&apos;s personal data unless the project needs it and the law allows it. Our <Link href="/legal/data-processing">data processing agreement</Link> is part of these terms and covers any personal data you send. Tell us before launch if a project contains upsetting, dangerous or regulated material.</li>
         <li><strong>The results:</strong> you own approved work once you have paid for it.</li>
         <li><strong>Paying us:</strong> you pay the prices in your quote or project, plus any tax that applies, by the date on the invoice. If a payment is late, we may pause your projects after telling you.</li>
         <li><strong>Fair treatment:</strong> review work honestly and by the instructions you gave. Don&apos;t contact trainers to pay them outside {brand.name} for work you found through us, unless we agree in writing.</li>

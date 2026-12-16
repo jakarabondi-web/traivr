@@ -5,6 +5,7 @@ import { CheckCircle2 } from "lucide-react";
 
 import { submitApplication, type ActionState } from "@/server/actions/applications";
 import { countWords, MIN_BACKGROUND_WORDS } from "@/lib/utils/word-count";
+import { CV_ACCEPT, CV_MAX_BYTES } from "@/lib/utils/cv-file";
 import { LANGUAGES } from "@/lib/constants/languages";
 import { COUNTRIES } from "@/lib/constants/countries";
 import { Button } from "@/components/ui/button";
@@ -43,10 +44,11 @@ export const DOMAINS = [GENERAL_DOMAIN, ...SPECIALIST_DOMAINS] as const;
 export function ApplicationForm({
   defaults,
 }: {
-  defaults: { domain?: string; headline?: string; country?: string; hoursPerWeek?: number; languages?: string[]; profileUrl?: string };
+  defaults: { domain?: string; headline?: string; country?: string; hoursPerWeek?: number; languages?: string[]; profileUrl?: string; cvName?: string };
 }) {
   const [state, formAction, pending] = useActionState(submitApplication, initialState);
   const [headline, setHeadline] = useState(defaults.headline ?? "");
+  const [cvTooBig, setCvTooBig] = useState(false);
   const wordCount = countWords(headline);
   const wordCountMet = wordCount >= MIN_BACKGROUND_WORDS;
 
@@ -166,7 +168,15 @@ export function ApplicationForm({
       </fieldset>
 
       <div className="space-y-1.5">
-        <Label htmlFor="profileUrl">LinkedIn, CV or portfolio link <span className="font-normal text-muted-foreground">(optional)</span></Label>
+        <Label htmlFor="cv">Your CV <span className="font-normal text-muted-foreground">(optional)</span></Label>
+        <Input id="cv" name="cv" type="file" accept={CV_ACCEPT} className="h-auto py-2" onChange={(e) => setCvTooBig((e.target.files?.[0]?.size ?? 0) > CV_MAX_BYTES)} />
+        <p className={cvTooBig ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+          {cvTooBig ? "That file is too big. Keep it under 3 MB." : defaults.cvName ? `Attached: ${defaults.cvName}. Choose another to replace it.` : "PDF or Word, up to 3 MB. Only our reviewers see it."}
+        </p>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="profileUrl">LinkedIn or portfolio link <span className="font-normal text-muted-foreground">(optional)</span></Label>
         <Input id="profileUrl" name="profileUrl" type="url" placeholder="https://linkedin.com/in/you" defaultValue={defaults.profileUrl ?? ""} />
       </div>
 

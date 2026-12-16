@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
+import { StaffTwoFactorGate } from "@/components/admin/staff-two-factor-gate";
 import { AdminShell } from "@/components/admin/admin-shell";
 
 function humanizeRole(role?: string) {
@@ -9,6 +10,11 @@ function humanizeRole(role?: string) {
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
+
+  if (process.env.NODE_ENV === "production" && session?.user) {
+    const me = await prisma.user.findUnique({ where: { id: session.user.id }, select: { twoFactorEnabled: true } });
+    if (!me?.twoFactorEnabled) return <StaffTwoFactorGate />;
+  }
 
   const [pendingApplications, payoutQueue, pendingProjectApplications, identityQueue] = await Promise.all([
     prisma.application.count({ where: { status: { in: ["SUBMITTED", "UNDER_REVIEW"] } } }),

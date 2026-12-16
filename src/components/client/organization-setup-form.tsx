@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState } from "react";
+import Link from "next/link";
+import { startTransition, useActionState } from "react";
 
 import { createOrganization, type ActionState } from "@/server/actions/organization";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,16 @@ export function OrganizationSetupForm() {
   const [state, formAction, pending] = useActionState(createOrganization, initialState);
 
   return (
-    <form action={formAction} className="space-y-5">
+    <form
+      action={formAction}
+      onSubmit={(e) => {
+        // Sent by hand so an error doesn't clear what they've filled in.
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        startTransition(() => formAction(data));
+      }}
+      className="space-y-5"
+    >
       <div className="space-y-1.5">
         <Label htmlFor="org-name">Company name</Label>
         <Input id="org-name" name="name" required placeholder="Meridian AI" />
@@ -65,6 +75,12 @@ export function OrganizationSetupForm() {
         <Textarea id="org-usecase" name="useCase" rows={4} required
           placeholder="e.g. RLHF preference data and safety evaluation for a general-purpose assistant." />
       </div>
+      <label className="flex items-start gap-3 text-sm">
+        <input type="checkbox" name="agree" required className="mt-0.5 size-5 shrink-0 accent-primary" />
+        <span>
+          I accept the <Link href="/legal/data-processing" target="_blank" className="font-medium underline">data processing agreement</Link> for my company, and I&apos;m allowed to do so.
+        </span>
+      </label>
       {state.status === "error" && state.message ? (
         <p className="text-sm text-destructive">{state.message}</p>
       ) : null}

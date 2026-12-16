@@ -55,7 +55,7 @@ function RecoveryCodes({ codes }: { codes: string[] }) {
   );
 }
 
-function EnrollFlow({ onDone }: { onDone: () => void }) {
+export function EnrollFlow({ onDone }: { onDone: () => void }) {
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const [enroll, setEnroll] = useState<{ qrDataUrl: string; manualEntryKey: string } | null>(null);

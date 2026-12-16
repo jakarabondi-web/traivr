@@ -375,6 +375,9 @@ model TrainerProfile {
   onboardingStep       Int     @default(0)
   /// LinkedIn, portfolio or similar, for the reviewer.
   profileUrl           String?
+  /// FileAsset id of the attached CV, stored encrypted, and the name to download it as.
+  cvAssetId            String?
+  cvName               String?
   sensitiveContentOptIn Boolean @default(false)
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt

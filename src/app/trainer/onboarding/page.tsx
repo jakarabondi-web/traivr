@@ -55,6 +55,7 @@ export default async function OnboardingPage() {
             hoursPerWeek: profile?.availableHoursPerWeek ?? undefined,
             languages: profile?.languages.map((l) => l.language.code),
             profileUrl: profile?.profileUrl ?? undefined,
+            cvName: profile?.cvName ?? undefined,
           }}
         />
       )}

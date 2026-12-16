@@ -368,8 +368,6 @@ in `resolveOAuthSignIn`, not implicit adapter behavior.
 - CSRF protection beyond Auth.js's built-in CSRF token handling for its own
   endpoints (custom mutating routes should add explicit protection as they're
   built).
-- Attempt limits on the second-factor challenge path; existing password/API
-  limits do not cover every authentication entry point.
 - Durable retries for failed identity-image deletion. Manual identity previews
   already use short-lived signed URLs; review completion must not be mistaken
   for proof that storage deletion succeeded.
@@ -419,6 +417,8 @@ deploy, the same review bar as any other policy change here.
 - Location signals (`LocationSignal`) and login history (`LoginEvent`) — 90
   days. Both are already coarse (country/region/city, hashed or encrypted
   IP) — this bounds how long even that reduced data sticks around.
+- CVs of rejected applicants — 90 days after the decision. CVs are stored
+  encrypted, always served as a download, and each opening is logged.
 - Audit log (`AuditLog`) — 7 years. Deliberately excluded from the
   short-lived telemetry schedule: this is the record that has to survive a
   dispute or compliance review, not something to age out with everything

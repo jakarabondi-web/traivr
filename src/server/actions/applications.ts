@@ -8,6 +8,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
 import { assertCan } from "@/lib/permissions/can";
 import { assertReadyForApplicationApproval, GateError } from "@/server/services/trainer-gate";
+import { checkCv, CvError, saveCv, type CheckedCv } from "@/server/services/trainer-cv";
 import { sendEmail } from "@/lib/email/client";
 import { countWords, MIN_BACKGROUND_WORDS } from "@/lib/utils/word-count";
 import { LANGUAGE_CODES, languageName } from "@/lib/constants/languages";
@@ -69,6 +70,15 @@ export async function submitApplication(_prev: ActionState, formData: FormData):
   const { domain, headline, country, hoursPerWeek, languages } = parsed.data;
   const profileUrl = parsed.data.profileUrl || null;
 
+  // Checked before anything is saved, so a bad file doesn't half-submit.
+  let cv: CheckedCv | null;
+  try {
+    cv = await checkCv(formData.get("cv"));
+  } catch (err) {
+    if (err instanceof CvError) return { status: "error", message: err.message };
+    throw err;
+  }
+
   await prisma.$transaction([
     prisma.application.upsert({
       where: { userId: session.user.id },
@@ -104,6 +114,7 @@ export async function submitApplication(_prev: ActionState, formData: FormData):
   ]);
 
   await saveLanguages(session.user.id, languages);
+  if (cv) await saveCv(session.user.id, cv);
 
   const mail = applicationSubmittedEmail(session.user.name?.split(" ")[0] ?? "there");
   await sendEmail({ to: session.user.email!, ...mail });

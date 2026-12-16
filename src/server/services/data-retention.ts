@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import { deleteRejectedCvs } from "@/server/services/trainer-cv";
 
 /**
  * Fixed, documented retention windows — not an admin-configurable settings
@@ -13,6 +14,8 @@ export const RETENTION_WINDOWS = {
   locationSignalDays: 90,
   /** Per-login IP/device history shown on account security pages. */
   loginEventDays: 90,
+  /** CVs of applicants we turned down, counted from the decision. */
+  rejectedCvDays: 90,
   /**
    * Audit log — approvals, payments, exports. Deliberately long: this is
    * the record that survives a dispute or compliance review, so it is never
@@ -31,15 +34,17 @@ function cutoff(days: number): Date {
  * so a failure in one doesn't block the others.
  */
 export async function runDataRetentionSweep() {
-  const [locationSignals, loginEvents, auditLogs] = await Promise.all([
+  const [locationSignals, loginEvents, auditLogs, rejectedCvs] = await Promise.all([
     prisma.locationSignal.deleteMany({ where: { observedAt: { lt: cutoff(RETENTION_WINDOWS.locationSignalDays) } } }),
     prisma.loginEvent.deleteMany({ where: { createdAt: { lt: cutoff(RETENTION_WINDOWS.loginEventDays) } } }),
     prisma.auditLog.deleteMany({ where: { createdAt: { lt: cutoff(RETENTION_WINDOWS.auditLogDays) } } }),
+    deleteRejectedCvs(cutoff(RETENTION_WINDOWS.rejectedCvDays)),
   ]);
 
   return {
     locationSignalsDeleted: locationSignals.count,
     loginEventsDeleted: loginEvents.count,
     auditLogsDeleted: auditLogs.count,
+    rejectedCvsDeleted: rejectedCvs,
   };
 }

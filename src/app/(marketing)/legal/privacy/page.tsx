@@ -30,7 +30,7 @@ const SECTIONS: LegalSection[] = [
     body: (
       <ul>
         <li><strong>Account:</strong> your name, email address, and password, which we store only in scrambled form. If you use Google to sign in, Google gives us your name and email address.</li>
-        <li><strong>Trainer application and profile:</strong> your country, area of expertise, background, and anything else you add, such as skills and languages.</li>
+        <li><strong>Trainer application and profile:</strong> your country, area of expertise, background, and anything else you add, such as skills, languages and your CV. CVs are stored encrypted, only the people who decide applications can open them, and if we turn you down we delete yours 90 days later.</li>
         <li><strong>Assessments and work:</strong> your answers, the tasks you do, the time they take, reviews, quality scores, appeals and disputes.</li>
         <li><strong>Identity check:</strong> photos of your ID, photos from a face scan or a selfie, and your ID&apos;s number, expiry date and issuing country. The next section explains this in full.</li>
         <li><strong>Payments:</strong> what you earn and are paid, and where to pay you, such as an M-Pesa phone number.</li>

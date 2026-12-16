@@ -7,6 +7,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { auth } from "@/lib/auth";
 import { later } from "@/lib/later";
+import { recordDpaAcceptance } from "@/server/services/data-agreement";
+import { requireTenant } from "@/server/services/tenant";
 import { alertStaff } from "@/server/services/staff-mail";
 
 export type ActionState = { status: "idle" | "error"; message?: string };
@@ -19,6 +21,7 @@ const schema = z.object({
   contactName: z.string().min(2, "Enter a contact name."),
   companySize: z.string().min(1),
   estimatedVolume: z.string().min(1),
+  agree: z.literal("on", { message: "Accept the data processing agreement to continue." }),
 });
 
 function slugify(name: string) {
@@ -37,6 +40,7 @@ export async function createOrganization(_prev: ActionState, formData: FormData)
     contactName: formData.get("contactName"),
     companySize: formData.get("companySize"),
     estimatedVolume: formData.get("estimatedVolume"),
+    agree: formData.get("agree"),
   });
   if (!parsed.success) {
     return { status: "error", message: parsed.error.issues[0]?.message ?? "Check your details." };
@@ -93,9 +97,20 @@ export async function createOrganization(_prev: ActionState, formData: FormData)
       metadata: { name: d.name },
     },
   });
+  await recordDpaAcceptance({ organizationId: org.id, userId: session.user.id });
   const contact = session.user.email!;
   later(() => alertStaff(`New company to approve: ${d.name}`, `${d.contactName} (${contact}) set up ${d.name}. They said: ${d.useCase}`, "/admin/clients"));
 
   revalidatePath("/client", "layout");
   redirect("/client/dashboard");
+}
+
+/** For companies set up before the agreement was part of the form. */
+export async function acceptDataAgreement(): Promise<void> {
+  const session = await auth();
+  if (!session?.user) redirect("/login");
+  const tenant = await requireTenant();
+  if (!tenant.isOrgAdmin) throw new Error("Only a company admin can accept this.");
+  await recordDpaAcceptance({ organizationId: tenant.organizationId, userId: session.user.id });
+  revalidatePath("/client", "layout");
 }

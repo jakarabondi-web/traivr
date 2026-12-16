@@ -75,6 +75,7 @@ export default async function CompliancePage() {
       <PageHeader
         title="Compliance"
         description="Identity verification coverage, consent records, and jurisdiction controls."
+        actions={<Button variant="outline" asChild><Link href="/admin/compliance/access">Access review</Link></Button>}
       />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">

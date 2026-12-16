@@ -73,13 +73,14 @@ function IdentityEvidence({ readiness }: { readiness: ApplicantReadiness }) {
 }
 
 /** Languages, their own link, and how they found us. */
-function ApplicantFacts({ user, inviter }: { inviter: { firstName: string; lastName: string } | null; user: { signupSource: string | null; trainerProfile: { profileUrl: string | null; languages: { language: { name: string } }[] } | null } }) {
+function ApplicantFacts({ user, inviter }: { inviter: { firstName: string; lastName: string } | null; user: { id: string; signupSource: string | null; trainerProfile: { profileUrl: string | null; cvAssetId: string | null; languages: { language: { name: string } }[] } | null } }) {
   const p = user.trainerProfile;
   const from = inviter ? `Invited by ${inviter.firstName} ${inviter.lastName}` : user.signupSource ? `From ${user.signupSource}` : null;
   return (
     <div className="mt-1 max-w-sm space-y-0.5 text-xs text-muted-foreground">
       {p?.languages.length ? <p>{p.languages.map((l) => l.language.name).join(", ")}</p> : null}
-      {p?.profileUrl ? <p><a href={p.profileUrl} target="_blank" rel="noopener noreferrer nofollow" className="text-primary underline">Their profile or CV</a></p> : null}
+      {p?.cvAssetId ? <p><a href={`/api/admin/cv/${user.id}`} download className="text-primary underline">Download CV</a></p> : null}
+      {p?.profileUrl ? <p><a href={p.profileUrl} target="_blank" rel="noopener noreferrer nofollow" className="text-primary underline">Their profile</a></p> : null}
       {from ? <p>{from}</p> : null}
     </div>
   );
