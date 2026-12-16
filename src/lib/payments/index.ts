@@ -1,4 +1,5 @@
 import { mpesaProvider } from "./mpesa";
+import { paypalProvider } from "./paypal";
 import { stripeConnectProvider } from "./stripe-connect";
 import type { PayoutProvider, PayoutProviderKey } from "./types";
 
@@ -13,7 +14,7 @@ const byHand = (key: PayoutProviderKey, label: string): PayoutProvider => ({
 const PROVIDERS: Record<PayoutProviderKey, PayoutProvider> = {
   STRIPE_CONNECT: stripeConnectProvider,
   MPESA: mpesaProvider,
-  PAYPAL: byHand("PAYPAL", "PayPal"),
+  PAYPAL: paypalProvider,
   WISE: byHand("WISE", "Wise"),
 };
 

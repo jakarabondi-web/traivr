@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { stripeSignatureValid } from "@/lib/payments/stripe-api";
-import { InvoiceError, recordStripePayment } from "@/server/services/invoices";
+import { InvoiceError, recordOnlinePayment } from "@/server/services/invoices";
 
 /** POST /api/webhooks/stripe: Stripe tells us a client paid an invoice. */
 export async function POST(request: Request) {
@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   const session = event.data.object;
   if (paid && session.payment_status === "paid" && session.metadata?.invoice_id) {
     try {
-      await recordStripePayment({ invoiceId: session.metadata.invoice_id, amountCents: session.amount_total ?? 0, currency: session.currency ?? "", reference: session.id });
+      await recordOnlinePayment({ invoiceId: session.metadata.invoice_id, amountCents: session.amount_total ?? 0, currency: session.currency ?? "", reference: session.id, via: "Stripe" });
     } catch (err) {
       // Nothing Stripe can fix by sending it again, so note it and accept.
       if (!(err instanceof InvoiceError)) throw err;

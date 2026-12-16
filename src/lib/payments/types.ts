@@ -14,6 +14,10 @@ export type PayoutRequestInput = {
 export type PayoutResult =
   | { ok: true; providerReference: string; mocked: boolean }
   | { ok: "pending"; providerReference: string; mocked: false }
+  /** It may or may not have gone. Stays on hold, and is safe to send again. */
+  | { ok: "unsure"; failureReason: string }
+  /** Nothing was sent because of a problem with our own account. Goes back in the queue. */
+  | { ok: "held"; failureReason: string }
   | { ok: false; failureReason: string; mocked: boolean };
 
 export interface PayoutProvider {

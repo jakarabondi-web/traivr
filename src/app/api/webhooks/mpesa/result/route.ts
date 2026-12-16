@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 
-import { failMpesaPayout, settleMpesaPayout } from "@/server/services/payouts";
+import { failPayout, settlePayout } from "@/server/services/payouts";
 
 function authorized(request: NextRequest) {
   const expected = process.env.MPESA_CALLBACK_SECRET;
@@ -21,9 +21,9 @@ export async function POST(request: NextRequest) {
   if (!result?.ConversationID) return NextResponse.json({ ok: false }, { status: 400 });
   const code = Number(result.ResultCode);
   if (code === 0) {
-    await settleMpesaPayout({ providerReference: result.ConversationID, transactionId: result.TransactionID });
+    await settlePayout({ provider: "MPESA", providerReference: result.ConversationID, transactionId: result.TransactionID });
   } else {
-    await failMpesaPayout({ providerReference: result.ConversationID, reason: result.ResultDesc ?? "M-Pesa settlement failed." });
+    await failPayout({ provider: "MPESA", providerReference: result.ConversationID, reason: result.ResultDesc ?? "M-Pesa settlement failed." });
   }
   return NextResponse.json({ ok: true });
 }

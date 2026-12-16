@@ -32,7 +32,7 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 
-const { markInvoiceSent, markInvoicePaid, recordStripePayment, voidInvoice, InvoiceError } = await import(
+const { markInvoiceSent, markInvoicePaid, recordOnlinePayment, voidInvoice, InvoiceError } = await import(
   "@/server/services/invoices"
 );
 
@@ -112,7 +112,7 @@ describe("invoice transitions post to the ledger", () => {
   });
 
   it("only accepts a Stripe payment for the full amount, and once", async () => {
-    const pay = (amountCents: number, currency = "usd") => recordStripePayment({ invoiceId: "inv-1", amountCents, currency, reference: "cs_1" });
+    const pay = (amountCents: number, currency = "usd") => recordOnlinePayment({ invoiceId: "inv-1", amountCents, currency, reference: "cs_1", via: "Stripe" });
     invoiceFindUnique.mockResolvedValue({ ...baseInvoice, status: "SENT" });
     await expect(pay(99)).rejects.toThrow(InvoiceError);
     await expect(pay(100_000, "kes")).rejects.toThrow(InvoiceError);

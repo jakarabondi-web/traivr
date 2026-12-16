@@ -1,10 +1,13 @@
 import { prisma } from "@/lib/db/prisma";
-import { getPayoutProvider } from "@/lib/payments";
+import { getPayoutProvider, type PayoutProviderKey } from "@/lib/payments";
 import { simulationsAllowed } from "@/lib/simulation";
 import { decryptFieldOrLegacy } from "@/lib/security/field-encryption";
 import { postPayoutPaid } from "@/server/services/ledger";
 
 export class PayoutError extends Error {}
+
+/** Starts the note on a payout that was sent without a clear answer. */
+export const UNSURE = "No answer yet. ";
 
 function mpesaProviderAmount(amountCents: number): number | null {
   const rate = Number(process.env.MPESA_USD_TO_KES_RATE);
@@ -28,7 +31,10 @@ export async function processPayoutRequest(params: {
   });
 
   if (!request) throw new PayoutError("Payout request not found.");
-  if (request.status !== "REQUESTED" && request.status !== "APPROVED") {
+  if (request.userId === params.actorId) throw new PayoutError("Someone else has to approve your own payout.");
+  // Sent once with no clear answer. The provider refuses repeats, so it can be sent again.
+  const again = request.status === "PROCESSING" && request.failureReason?.startsWith(UNSURE) === true;
+  if (!again && request.status !== "REQUESTED" && request.status !== "APPROVED") {
     throw new PayoutError(`Payout request is already ${request.status.toLowerCase()}.`);
   }
 
@@ -43,8 +49,8 @@ export async function processPayoutRequest(params: {
 
   // Only one click can take it out of the queue, so it can't be sent twice.
   const claimed = await prisma.payoutRequest.updateMany({
-    where: { id: request.id, status: { in: ["REQUESTED", "APPROVED"] } },
-    data: { status: "PROCESSING", processedBy: params.actorId },
+    where: again ? { id: request.id, status: "PROCESSING", failureReason: request.failureReason } : { id: request.id, status: { in: ["REQUESTED", "APPROVED"] } },
+    data: { status: "PROCESSING", processedBy: params.actorId, failureReason: null },
   });
   if (claimed.count === 0) throw new PayoutError("Someone else is already handling this payout.");
 
@@ -61,7 +67,9 @@ export async function processPayoutRequest(params: {
       ? request.paymentAccount.mpesaPhoneNumber
         ? decryptFieldOrLegacy(request.paymentAccount.mpesaPhoneNumber)
         : ""
-      : request.paymentAccount.externalId ?? "";
+      : request.provider === "PAYPAL" && request.paymentAccount.externalId
+        ? decryptFieldOrLegacy(request.paymentAccount.externalId)
+        : request.paymentAccount.externalId ?? "";
 
   const result = await provider.send({
     payoutRequestId: request.id,
@@ -71,8 +79,18 @@ export async function processPayoutRequest(params: {
     currency: request.provider === "MPESA" ? "KES" : "USD",
     providerAmount: providerAmount ?? undefined,
     destination,
-    reference: `traivr_payout_${request.id}`,
+    // After a refusal the old reference is kept, which makes the next attempt's name new.
+    reference: `traivr_payout_${request.id}${request.providerReference ? `_${request.providerReference.slice(-8)}` : ""}`,
   });
+
+  if (result.ok === "unsure") {
+    await prisma.payoutRequest.update({ where: { id: request.id }, data: { failureReason: `${UNSURE}${result.failureReason}` } });
+    throw new PayoutError(result.failureReason);
+  }
+  if (result.ok === "held") {
+    await prisma.payoutRequest.update({ where: { id: request.id }, data: { status: "REQUESTED", processedBy: null, failureReason: result.failureReason } });
+    throw new PayoutError(result.failureReason);
+  }
 
   if (result.ok === "pending") {
     await prisma.payoutRequest.update({
@@ -162,29 +180,45 @@ export async function processPayoutRequest(params: {
   return { status: "PAID", mocked: result.mocked, detail: result.providerReference };
 }
 
-export async function settleMpesaPayout(params: { providerReference: string; transactionId?: string }) {
-  const request = await prisma.payoutRequest.findFirst({ where: { providerReference: params.providerReference, provider: "MPESA", status: "PROCESSING" }, include: { user: true } });
+type Sent = { provider: PayoutProviderKey; providerReference: string };
+const onItsWay = (p: Sent) => ({ provider: p.provider, providerReference: p.providerReference, status: "PROCESSING" as const });
+
+/** The provider says the money arrived. Repeats change nothing. */
+export async function settlePayout(params: Sent & { transactionId?: string }): Promise<boolean> {
+  const request = await prisma.payoutRequest.findFirst({ where: onItsWay(params) });
   if (!request) return false;
-  await prisma.$transaction(async (tx) => {
-    await tx.payoutRequest.update({ where: { id: request.id }, data: { status: "PAID", providerReference: params.transactionId ?? params.providerReference, processedAt: new Date() } });
+  const reference = params.transactionId ?? params.providerReference;
+  const label = getPayoutProvider(params.provider).label;
+  return prisma.$transaction(async (tx) => {
+    // Only one of two messages at once can settle it, so it's booked once.
+    const claimed = await tx.payoutRequest.updateMany({ where: { id: request.id, status: "PROCESSING" }, data: { status: "PAID", providerReference: reference, failureReason: null, processedAt: new Date() } });
+    if (claimed.count === 0) return false;
     await tx.earning.updateMany({ where: { payoutRequestId: request.id }, data: { status: "PAID" } });
-    await postPayoutPaid(tx, { payoutRequestId: request.id, userId: request.userId, amountCents: request.amountCents, actorId: null, description: `Payout via M-Pesa (${params.transactionId ?? params.providerReference})` });
-    await tx.notification.create({ data: { userId: request.userId, type: "payout_sent", title: "Payout sent", body: `${(request.amountCents / 100).toFixed(2)} was sent via M-Pesa.`, link: "/trainer/payments" } });
-    await tx.auditLog.create({ data: { actorId: null, action: "payout.paid", entityType: "PayoutRequest", entityId: request.id, metadata: { provider: "MPESA", providerReference: params.providerReference, transactionId: params.transactionId ?? null, callback: true } } });
+    await postPayoutPaid(tx, { payoutRequestId: request.id, userId: request.userId, amountCents: request.amountCents, actorId: null, description: `Payout via ${label} (${reference})` });
+    await tx.notification.create({ data: { userId: request.userId, type: "payout_sent", title: "Payout sent", body: `$${(request.amountCents / 100).toFixed(2)} was sent via ${label}.`, link: "/trainer/payments" } });
+    await tx.auditLog.create({ data: { actorId: null, action: "payout.paid", entityType: "PayoutRequest", entityId: request.id, metadata: { provider: params.provider, providerReference: params.providerReference, transactionId: params.transactionId ?? null, callback: true } } });
+    return true;
   });
-  return true;
 }
 
-export async function failMpesaPayout(params: { providerReference: string; reason: string }) {
-  const request = await prisma.payoutRequest.findFirst({ where: { providerReference: params.providerReference, provider: "MPESA", status: "PROCESSING" } });
+/** The provider says the money didn't arrive. The earnings go back to the trainer's wallet. */
+export async function failPayout(params: Sent & { reason: string }): Promise<boolean> {
+  const request = await prisma.payoutRequest.findFirst({ where: onItsWay(params) });
   if (!request) return false;
-  await prisma.$transaction([
-    prisma.payoutRequest.update({ where: { id: request.id }, data: { status: "FAILED", failureReason: params.reason, processedAt: new Date() } }),
-    prisma.earning.updateMany({ where: { payoutRequestId: request.id }, data: { payoutRequestId: null } }),
-    prisma.notification.create({ data: { userId: request.userId, type: "payout_failed", title: "Payout failed", body: `${params.reason} Your earnings are available to request again.`, link: "/trainer/payments" } }),
-    prisma.auditLog.create({ data: { actorId: null, action: "payout.failed", entityType: "PayoutRequest", entityId: request.id, metadata: { provider: "MPESA", callback: true, reason: params.reason } } }),
-  ]);
-  return true;
+  return prisma.$transaction(async (tx) => {
+    const claimed = await tx.payoutRequest.updateMany({ where: { id: request.id, status: "PROCESSING" }, data: { status: "FAILED", failureReason: params.reason, processedAt: new Date() } });
+    if (claimed.count === 0) return false;
+    await tx.earning.updateMany({ where: { payoutRequestId: request.id }, data: { payoutRequestId: null } });
+    await tx.notification.create({ data: { userId: request.userId, type: "payout_failed", title: "Payout failed", body: `${params.reason} Your earnings are available to request again.`, link: "/trainer/payments" } });
+    await tx.auditLog.create({ data: { actorId: null, action: "payout.failed", entityType: "PayoutRequest", entityId: request.id, metadata: { provider: params.provider, callback: true, reason: params.reason } } });
+    return true;
+  });
+}
+
+/** Refused because of our own account, such as too little money in it. Back in the queue, and the trainer isn't told it failed. */
+export async function requeuePayout(params: Sent & { reason: string }): Promise<boolean> {
+  const moved = await prisma.payoutRequest.updateMany({ where: onItsWay(params), data: { status: "REQUESTED", processedBy: null, failureReason: params.reason } });
+  return moved.count === 1;
 }
 
 export async function rejectPayoutRequest(params: {
@@ -245,7 +279,7 @@ export async function recordManualPayout(params: { payoutRequestId: string; acto
   await prisma.$transaction(async (tx) => {
     const claimed = await tx.payoutRequest.updateMany({
       where: { id: request.id, status: { in: ["REQUESTED", "APPROVED", "PROCESSING"] } },
-      data: { status: "PAID", providerReference: params.reference, processedAt: new Date(), processedBy: params.actorId },
+      data: { status: "PAID", providerReference: params.reference, failureReason: null, processedAt: new Date(), processedBy: params.actorId },
     });
     if (claimed.count === 0) throw new PayoutError(`This payout is already ${request.status.toLowerCase()}.`);
     await tx.earning.updateMany({ where: { payoutRequestId: request.id }, data: { status: "PAID" } });

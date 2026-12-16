@@ -3,6 +3,8 @@ import Link from "next/link";
 import { DollarSign, Receipt, TrendingUp } from "lucide-react";
 
 import { prisma } from "@/lib/db/prisma";
+import { paypalReady } from "@/lib/payments/paypal-api";
+import { stripeReady } from "@/lib/payments/stripe-api";
 import { requireTenant } from "@/server/services/tenant";
 import { PageHeader } from "@/components/shared/page-header";
 import { KpiCard } from "@/components/shared/kpi-card";
@@ -14,7 +16,7 @@ const usd = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency"
 
 export default async function BillingPage() {
   const tenant = await requireTenant();
-  const stripeLive = Boolean(process.env.STRIPE_SECRET_KEY);
+  const how = paypalReady() ? "Pay each invoice online by PayPal or card." : stripeReady() ? "Pay each invoice online by card." : "Each invoice is emailed to your company admins.";
 
   const [totals, thisMonth, projects] = await Promise.all([
     prisma.invoice.aggregate({
@@ -49,7 +51,7 @@ export default async function BillingPage() {
         <CardHeader>
           <CardTitle className="text-base">How you pay</CardTitle>
           <CardDescription>
-            We invoice you for the answers you accepted, due in 30 days. {stripeLive ? "Pay each invoice online by card." : "Each invoice is emailed to your company admins."}
+            We invoice you for the answers you accepted, due in 30 days. {how}
           </CardDescription>
         </CardHeader>
       </Card>

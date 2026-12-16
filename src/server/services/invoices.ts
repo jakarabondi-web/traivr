@@ -36,6 +36,8 @@ async function transition(params: {
   to: "DRAFT" | "SENT" | "PAID" | "OVERDUE" | "VOID";
   action: string;
   extra?: Record<string, unknown>;
+  /** Kept with the activity record, such as the payment's reference. */
+  note?: Record<string, string>;
   /** Posts the matching ledger entry inside the same transaction, so an
    *  invoice's status and the books can never disagree. */
   post?: (tx: LedgerClient, invoice: Invoice) => Promise<unknown>;
@@ -64,6 +66,7 @@ async function transition(params: {
         action: params.action,
         entityType: "Invoice",
         entityId: params.invoiceId,
+        metadata: params.note,
       },
     });
 
@@ -96,7 +99,7 @@ export async function markInvoiceSent(params: { invoiceId: string; actorId: stri
   });
 }
 
-export function markInvoicePaid(params: { invoiceId: string; /** Null when Stripe told us. */ actorId: string | null }) {
+export function markInvoicePaid(params: { invoiceId: string; /** Null when Stripe or PayPal told us. */ actorId: string | null; note?: Record<string, string> }) {
   return transition({
     ...params,
     from: ["SENT", "OVERDUE"],
@@ -190,15 +193,15 @@ export async function draftInvoice(params: { organizationId: string; actorId: st
   }, { timeout: 20_000 });
 }
 
-/** Marks an invoice paid from Stripe's own message. Repeats are ignored, and a wrong amount never counts. */
-export async function recordStripePayment(params: { invoiceId: string; amountCents: number; currency: string; reference: string }) {
+/** Marks an invoice paid from what Stripe or PayPal itself says. Repeats are ignored, and a wrong amount never counts. */
+export async function recordOnlinePayment(params: { invoiceId: string; amountCents: number; currency: string; reference: string; via: "Stripe" | "PayPal" }) {
   const invoice = await prisma.invoice.findUnique({ where: { id: params.invoiceId } });
   if (!invoice) throw new InvoiceError("Payment for an unknown invoice.");
   if (invoice.status === "PAID") return invoice;
   if (params.currency.toLowerCase() !== "usd" || params.amountCents !== invoice.amountCents) {
     throw new InvoiceError(`Paid ${params.amountCents} ${params.currency}, but the invoice is for ${invoice.amountCents} usd.`);
   }
-  return markInvoicePaid({ invoiceId: invoice.id, actorId: null });
+  return markInvoicePaid({ invoiceId: invoice.id, actorId: null, note: { via: params.via, reference: params.reference } });
 }
 
 /** A Stripe page where the client pays one invoice. */

@@ -129,6 +129,7 @@ export async function approvePayout(_prev: ActionState, formData: FormData): Pro
           : `Payout failed: ${result.detail}`,
     };
   } catch (err) {
+    revalidatePath("/admin/payments");
     if (err instanceof PayoutError) return { status: "error", message: err.message };
     throw err;
   }

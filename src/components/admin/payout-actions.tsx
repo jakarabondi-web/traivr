@@ -20,6 +20,7 @@ const initialState: ActionState = { status: "idle" };
 export function PayoutActions({
   canSend,
   sending,
+  unsure,
   payoutRequestId,
   amountLabel,
   trainerName,
@@ -28,6 +29,8 @@ export function PayoutActions({
   canSend: boolean;
   /** Already handed to the provider; no answer yet. */
   sending: boolean;
+  /** Sent once with no clear answer, so it can be sent again. */
+  unsure: boolean;
   payoutRequestId: string;
   amountLabel: string;
   trainerName: string;
@@ -69,10 +72,10 @@ export function PayoutActions({
         </DialogContent>
       </Dialog>
 
-      {canSend && !sending ? <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+      {canSend && (!sending || unsure) ? <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogTrigger asChild>
           <Button size="sm" variant="violet">
-            Approve & send
+            {unsure ? "Try again" : "Approve & send"}
           </Button>
         </DialogTrigger>
         <DialogContent>

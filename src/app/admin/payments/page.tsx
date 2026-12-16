@@ -8,6 +8,9 @@ import { simulationsAllowed } from "@/lib/simulation";
 import { can } from "@/lib/permissions/can";
 import { listPayoutProviders } from "@/lib/payments";
 import { payoutMethodLabel } from "@/lib/payments/method-label";
+import { later } from "@/lib/later";
+import { UNSURE } from "@/server/services/payouts";
+import { syncOpenPayPalPayouts } from "@/server/services/paypal-payouts";
 import { PageHeader } from "@/components/shared/page-header";
 import { KpiCard } from "@/components/shared/kpi-card";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -25,6 +28,9 @@ function usd(cents: number) {
 export default async function AdminPayoutsPage() {
   const session = await auth();
   if (!session?.user) redirect("/login");
+
+  // Picks up results PayPal never managed to tell us. Ready by the next visit.
+  later(async () => void (await syncOpenPayPalPayouts(10)));
 
   const canIssue = can(session.user.roles, "payment.issue");
 
@@ -122,6 +128,7 @@ export default async function AdminPayoutsPage() {
                         <PayoutActions
                           canSend={sendable.has(r.provider)}
                           sending={r.status === "PROCESSING"}
+                          unsure={r.failureReason?.startsWith(UNSURE) ?? false}
                           payoutRequestId={r.id}
                           amountLabel={usd(r.amountCents)}
                           trainerName={`${r.user.firstName} ${r.user.lastName}`}
@@ -136,12 +143,14 @@ export default async function AdminPayoutsPage() {
                     <TableCell className="hidden tabular-nums font-medium md:table-cell">{usd(r.amountCents)}</TableCell>
                     <TableCell>
                       <StatusBadge status={r.status} />
+                      {r.failureReason ? <p className="mt-1 max-w-56 whitespace-normal text-xs text-muted-foreground">{r.failureReason}</p> : null}
                     </TableCell>
                     <TableCell className="hidden text-right md:table-cell">
                       {canIssue ? (
                         <PayoutActions
                           canSend={sendable.has(r.provider)}
                           sending={r.status === "PROCESSING"}
+                          unsure={r.failureReason?.startsWith(UNSURE) ?? false}
                           payoutRequestId={r.id}
                           amountLabel={usd(r.amountCents)}
                           trainerName={`${r.user.firstName} ${r.user.lastName}`}

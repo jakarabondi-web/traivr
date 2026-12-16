@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 
-import { failMpesaPayout } from "@/server/services/payouts";
+import { failPayout } from "@/server/services/payouts";
 
 function authorized(request: NextRequest) {
   const expected = process.env.MPESA_CALLBACK_SECRET;
@@ -19,6 +19,6 @@ export async function POST(request: NextRequest) {
   } | null;
   const result = body?.Result;
   if (!result?.ConversationID) return NextResponse.json({ ok: false }, { status: 400 });
-  await failMpesaPayout({ providerReference: result.ConversationID, reason: result.ResultDesc ?? "M-Pesa request timed out." });
+  await failPayout({ provider: "MPESA", providerReference: result.ConversationID, reason: result.ResultDesc ?? "M-Pesa request timed out." });
   return NextResponse.json({ ok: true });
 }

@@ -8,6 +8,7 @@ import { prisma } from "@/lib/db/prisma";
 import { getWalletSummary, MIN_PAYOUT_CENTS } from "@/server/services/wallet";
 import { payoutMethodLabel } from "@/lib/payments/method-label";
 import { STRIPE_PAYOUT_COUNTRIES, stripeReady } from "@/lib/payments/stripe-api";
+import { UNCLAIMED } from "@/server/services/paypal-payouts";
 import { checkBankSetup } from "@/server/services/stripe-connect";
 import { PageHeader } from "@/components/shared/page-header";
 import { KpiCard } from "@/components/shared/kpi-card";
@@ -136,7 +137,8 @@ export default async function TrainerPaymentsPage() {
                       <StatusBadge status={r.status} />
                     </TableCell>
                     <TableCell className="font-mono text-xs text-muted-foreground">
-                      {r.providerReference ?? r.failureReason ?? "—"}
+                      {/* Notes on a request still in the queue are for staff. */}
+                      {(r.status === "FAILED" || r.status === "REJECTED" || r.failureReason === UNCLAIMED ? r.failureReason : null) ?? (r.status === "PAID" ? r.providerReference : null) ?? "—"}
                     </TableCell>
                   </TableRow>
                 ))}

@@ -7,6 +7,8 @@ import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { later } from "@/lib/later";
 import { requireTenant } from "@/server/services/tenant";
+import { paypalReady } from "@/lib/payments/paypal-api";
+import { paypalPaymentLink } from "@/server/services/paypal-invoices";
 import { assertCan } from "@/lib/permissions/can";
 import { draftInvoice, emailInvoice, InvoiceError, invoicePaymentLink, markInvoicePaid, markInvoiceSent, voidInvoice } from "@/server/services/invoices";
 
@@ -87,7 +89,7 @@ export async function createInvoiceAction(_prev: ActionState, formData: FormData
   return { status: "success", message: "Draft created. Check it, then send it." };
 }
 
-/** Client: pay an invoice on Stripe's page. */
+/** Client: pay an invoice on PayPal's page, or Stripe's where only that is connected. */
 export async function payInvoiceAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const session = await auth();
   if (!session?.user) return { status: "error", message: "Not signed in." };
@@ -95,7 +97,8 @@ export async function payInvoiceAction(_prev: ActionState, formData: FormData): 
   if (!tenant.isOrgAdmin) return { status: "error", message: "Ask a company admin to pay this." };
   let url: string;
   try {
-    url = await invoicePaymentLink({ invoiceId: String(formData.get("invoiceId") ?? ""), organizationId: tenant.organizationId });
+    const which = { invoiceId: String(formData.get("invoiceId") ?? ""), organizationId: tenant.organizationId };
+    url = paypalReady() ? await paypalPaymentLink(which) : await invoicePaymentLink(which);
   } catch (err) {
     console.error("[invoice-pay]", err instanceof Error ? err.message : err);
     return { status: "error", message: err instanceof InvoiceError ? err.message : "The payment page didn't open. Try again in a minute." };

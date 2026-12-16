@@ -58,6 +58,13 @@ const SUB_PROCESSORS: Array<{
     conditional: "When Stripe payouts are enabled",
   },
   {
+    name: "PayPal, Inc.",
+    purpose: "Invoice payments and trainer payouts",
+    dataProcessed: "Payer details entered at PayPal, trainers' PayPal email addresses, and amounts",
+    location: "United States",
+    conditional: "When PayPal is enabled",
+  },
+  {
     name: "Safaricom PLC (M-Pesa)",
     purpose: "Mobile-money payouts",
     dataProcessed: "Payout phone numbers and transaction amounts",
