@@ -181,6 +181,7 @@ export function LiveScan({ turns, code, countries }: { turns: Turn[]; code: stri
             Lay the side with your photo on a plain, contrasting surface. It captures by itself, or tap the white button.
           </p>
           {help ?? <DocumentScanner passport={passport} onPhoto={(f) => void readPhoto(f, true)} onProblem={setProblem} />}
+          <PhoneHandoff key={problem ? "stuck" : "fine"} showCode={problem !== null} />
           {or}
           <PhotoPicker facing="environment" onPhoto={(f) => void readPhoto(f, false)} />
         </>
@@ -212,6 +213,7 @@ export function LiveScan({ turns, code, countries }: { turns: Turn[]; code: stri
         ) : (
           <>
             <p className="text-sm text-muted-foreground">Now turn it over and show the <strong className="text-foreground">back</strong>.</p>
+            {problem ? <PhoneHandoff showCode note="You'll start again with your ID there." /> : null}
             {help ?? <DocumentScanner passport={false} back onPhoto={async (f) => setBack(shot(await fileToPhoto(f, 1600, 700_000), true))} onProblem={setProblem} />}
             {or}
             <PhotoPicker facing="environment" maxBytes={700_000} onPhoto={(f) => setBack(shot(f, false))} />
@@ -237,6 +239,7 @@ export function LiveScan({ turns, code, countries }: { turns: Turn[]; code: stri
         ) : (
           <>
             {help ?? <FaceScanner turns={turns} onDone={(s) => { scan.current = s; void send(false); }} onProblem={setProblem} />}
+            {problem ? <PhoneHandoff showCode note="You'll start again with your ID there." /> : null}
             <button type="button" onClick={() => setSelfiePhoto(true)} className="block min-h-10 w-full text-center text-sm text-muted-foreground underline">Use a selfie photo instead. Review takes longer.</button>
           </>
         )
