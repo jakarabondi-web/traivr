@@ -8,6 +8,7 @@ import type { TaskType } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { auth } from "@/lib/auth";
 import { assertCan } from "@/lib/permissions/can";
+import { launchStatus } from "@/server/services/org-approval";
 import { requireTenant, requireProjectInTenant, TenantError } from "@/server/services/tenant";
 
 export type ActionState = { status: "idle" | "success" | "error"; message?: string };
@@ -31,6 +32,7 @@ const createSchema = z.object({
   estimatedHoursPerWeek: z.coerce.number().int().min(1).max(40),
   budgetCents: z.coerce.number().int().min(1000),
   qualityThreshold: z.coerce.number().min(0.5).max(1),
+  consensusOverlap: z.coerce.number().int().min(1).max(5).default(1),
   securityLevel: z.enum(["standard", "elevated", "restricted"]),
   containsSensitiveContent: z.coerce.boolean().default(false),
   saveAsDraft: z.string().optional(),
@@ -61,6 +63,7 @@ export async function createProject(_prev: ActionState, formData: FormData): Pro
     estimatedHoursPerWeek: formData.get("estimatedHoursPerWeek"),
     budgetCents: formData.get("budgetCents"),
     qualityThreshold: formData.get("qualityThreshold"),
+    consensusOverlap: formData.get("consensusOverlap") ?? 1,
     securityLevel: formData.get("securityLevel"),
     containsSensitiveContent: formData.get("containsSensitiveContent") === "on",
     saveAsDraft: formData.get("saveAsDraft") ?? undefined,
@@ -72,6 +75,7 @@ export async function createProject(_prev: ActionState, formData: FormData): Pro
 
   const d = parsed.data;
   const isDraft = d.saveAsDraft === "true";
+  const status = isDraft ? "DRAFT" : await launchStatus(tenant.organizationId);
 
   const project = await prisma.project.create({
     data: {
@@ -80,7 +84,7 @@ export async function createProject(_prev: ActionState, formData: FormData): Pro
       description: d.description,
       domain: d.domain,
       taskType: d.taskType as TaskType,
-      status: isDraft ? "DRAFT" : "ACTIVE",
+      status,
       payPerTaskCents: d.payPerTaskCents,
       estimatedHoursPerWeek: d.estimatedHoursPerWeek,
       languages: d.languages.split(",").map((l) => l.trim()).filter(Boolean),
@@ -89,7 +93,8 @@ export async function createProject(_prev: ActionState, formData: FormData): Pro
       qualityThreshold: d.qualityThreshold,
       securityLevel: d.securityLevel,
       containsSensitiveContent: d.containsSensitiveContent,
-      startDate: isDraft ? null : new Date(),
+      consensusOverlap: d.consensusOverlap,
+      startDate: status === "ACTIVE" ? new Date() : null,
       taskTemplates: {
         create: {
           name: `${d.name} — default template`,
@@ -132,14 +137,18 @@ export async function setProjectStatus(_prev: ActionState, formData: FormData): 
   });
   if (!parsed.success) return { status: "error", message: "Invalid status change." };
 
+  let waiting = false;
   try {
     const tenant = await requireTenant();
     await requireProjectInTenant(parsed.data.projectId, tenant);
 
+    // A company that isn't approved yet can ask, and waits.
+    const status = parsed.data.status === "ACTIVE" ? await launchStatus(tenant.organizationId) : parsed.data.status;
+    waiting = status === "PENDING_SETUP";
     await prisma.$transaction([
       prisma.project.update({
         where: { id: parsed.data.projectId },
-        data: { status: parsed.data.status },
+        data: { status },
       }),
       prisma.auditLog.create({
         data: {
@@ -148,7 +157,7 @@ export async function setProjectStatus(_prev: ActionState, formData: FormData): 
           action: "project.status_changed",
           entityType: "Project",
           entityId: parsed.data.projectId,
-          metadata: { status: parsed.data.status },
+          metadata: { status },
         },
       }),
     ]);
@@ -158,5 +167,28 @@ export async function setProjectStatus(_prev: ActionState, formData: FormData): 
   }
 
   revalidatePath(`/client/projects/${parsed.data.projectId}`);
-  return { status: "success", message: `Project ${parsed.data.status.toLowerCase()}.` };
+  return { status: "success", message: waiting ? "Sent. It opens as soon as we approve your company." : `Project ${parsed.data.status.toLowerCase()}.` };
+}
+
+/** Raises or lowers what a project may spend on trainers. Work pauses by itself when it's used up. */
+export async function setProjectBudget(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const session = await auth();
+  if (!session?.user) return { status: "error", message: "Not signed in." };
+  assertCan(session.user.roles, "project.edit");
+  const parsed = z.object({ projectId: z.string().uuid(), dollars: z.coerce.number().min(1).max(1_000_000) }).safeParse({ projectId: formData.get("projectId"), dollars: formData.get("dollars") });
+  if (!parsed.success) return { status: "error", message: "Enter an amount of at least $1." };
+  const budgetCents = Math.round(parsed.data.dollars * 100);
+  try {
+    const tenant = await requireTenant();
+    await requireProjectInTenant(parsed.data.projectId, tenant);
+    await prisma.$transaction([
+      prisma.project.update({ where: { id: parsed.data.projectId }, data: { budgetCents } }),
+      prisma.auditLog.create({ data: { actorId: session.user.id, organizationId: tenant.organizationId, action: "project.budget_changed", entityType: "Project", entityId: parsed.data.projectId, metadata: { budgetCents } } }),
+    ]);
+  } catch (err) {
+    if (err instanceof TenantError) return { status: "error", message: err.message };
+    throw err;
+  }
+  revalidatePath(`/client/projects/${parsed.data.projectId}`);
+  return { status: "success", message: "Budget saved." };
 }

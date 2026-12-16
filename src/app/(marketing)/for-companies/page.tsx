@@ -27,7 +27,7 @@ const USE_CASES: FeatureBentoItem[] = [
   },
   {
     title: "Red teaming",
-    desc: "Adversarial probes across OWASP LLM01–LLM10, severity-tagged and exported to your tracker.",
+    desc: "Adversarial probes across OWASP LLM01–LLM10, severity-tagged, with results by API or file.",
     icon: <Binary className="size-6" />,
     tag: "OWASP LLM Top 10",
   },
@@ -40,10 +40,10 @@ const USE_CASES: FeatureBentoItem[] = [
 ];
 
 const STATS = [
-  { label: "Verified specialists", value: "340+" },
-  { label: "Domains covered", value: "25+" },
-  { label: "Median match time", value: "< 48 hrs" },
-  { label: "Avg. reviewer agreement", value: "94%" },
+  { label: "Kinds of task", value: "14" },
+  { label: "Answers checked by a person", value: "Every one" },
+  { label: "Ways to send work", value: "API or file" },
+  { label: "You pay for", value: "Accepted work" },
 ];
 
 export default function ForCompaniesPage() {

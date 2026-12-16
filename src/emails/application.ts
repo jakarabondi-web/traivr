@@ -1,7 +1,7 @@
 import { brand } from "@/config/brand";
 import { appUrl } from "@/lib/app-url";
 
-function shell(body: string) {
+export function shell(body: string) {
   return `<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;max-width:520px;margin:0 auto;color:#14161f;line-height:1.55">
   <p style="font-weight:600;font-size:18px;margin:0 0 20px">${brand.name}</p>
   ${body}

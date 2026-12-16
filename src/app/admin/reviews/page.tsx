@@ -45,13 +45,16 @@ export default async function ReviewsPage() {
         title="Review queue"
         description="Submissions awaiting review, and recent decisions."
         actions={
-          canAdjudicate ? (
+          <div className="flex flex-wrap gap-2">
+            {can(session.user.roles, "task.review") ? <Button size="sm" variant="violet" asChild><Link href="/admin/reviews/work">Review work</Link></Button> : null}
+          {canAdjudicate ? (
             <Button size="sm" variant="outline" asChild>
               <Link href="/admin/reviews/adjudication">
                 <Scale className="size-4" /> Adjudication{adjudicationQueue.length > 0 ? ` (${adjudicationQueue.length})` : ""}
               </Link>
             </Button>
-          ) : undefined
+          ) : null}
+          </div>
         }
       />
 

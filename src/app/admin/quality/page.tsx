@@ -4,6 +4,7 @@ import { BarChart3, Target, Handshake, AlertTriangle } from "lucide-react";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
+import { mainAnswer } from "@/lib/tasks/builtin-schemas";
 import { krippendorffAlpha, majorityAgreement, bandFor, type Rating } from "@/lib/analytics/agreement";
 import { PageHeader } from "@/components/shared/page-header";
 import { KpiCard } from "@/components/shared/kpi-card";
@@ -36,9 +37,8 @@ export default async function AdminQualityPage() {
   // Agreement is computed over trainers who rated the same task.
   const ratings: Rating[] = submissions
     .map((s) => {
-      const c = s.content as { preferred?: string } | null;
-      return c?.preferred
-        ? { itemId: s.taskId, raterId: s.submittedById, value: c.preferred }
+      const answer = mainAnswer(s.content);
+      return answer ? { itemId: s.taskId, raterId: s.submittedById, value: answer }
         : null;
     })
     .filter((r): r is Rating => r !== null);

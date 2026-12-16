@@ -17,7 +17,7 @@ export default async function OnboardingPage() {
 
   const [application, profile, gate] = await Promise.all([
     prisma.application.findUnique({ where: { userId: session.user.id } }),
-    prisma.trainerProfile.findUnique({ where: { userId: session.user.id } }),
+    prisma.trainerProfile.findUnique({ where: { userId: session.user.id }, include: { languages: { select: { language: { select: { code: true } } } } } }),
     getTrainerGate(session.user.id),
   ]);
 
@@ -53,6 +53,8 @@ export default async function OnboardingPage() {
             headline: profile?.headline ?? undefined,
             country: profile?.country ?? undefined,
             hoursPerWeek: profile?.availableHoursPerWeek ?? undefined,
+            languages: profile?.languages.map((l) => l.language.code),
+            profileUrl: profile?.profileUrl ?? undefined,
           }}
         />
       )}

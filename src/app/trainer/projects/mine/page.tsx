@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "@/components/ui/badge-status";
+import { NextTaskButton } from "@/components/trainer/next-task-button";
 import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = { title: "My projects" };
@@ -63,9 +64,12 @@ export default async function MyProjectsPage() {
                       <TableCell>{p.domain}</TableCell>
                       <TableCell><StatusBadge status={a.status} /></TableCell>
                       <TableCell className="text-right">
-                        <Button size="sm" variant="outline" asChild>
-                          <Link href={`/trainer/projects/${p.id}`}>Open</Link>
-                        </Button>
+                        <div className="flex flex-wrap justify-end gap-2">
+                          <Button variant="outline" asChild>
+                            <Link href={`/trainer/projects/${p.id}`}>Details</Link>
+                          </Button>
+                          {a.status === "ACTIVE" && p.status === "ACTIVE" ? <NextTaskButton projectId={p.id} /> : null}
+                        </div>
                       </TableCell>
                     </TableRow>
                   );

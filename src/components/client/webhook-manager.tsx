@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import { Check, Copy, ShieldAlert, Webhook as WebhookIcon } from "lucide-react";
 
-import { createWebhook, deleteWebhook, type WebhookState } from "@/server/actions/webhooks";
+import { createWebhook, deleteWebhook, testWebhook, type WebhookState } from "@/server/actions/webhooks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,12 +12,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 
 const initial: WebhookState = { status: "idle" };
 
-/** Kept in sync with server/actions/webhooks.ts AVAILABLE_EVENTS by hand —
- *  there are only ever one or two of these, so a shared constants module
- *  would be more indirection than the duplication it avoids. */
 const AVAILABLE_EVENTS = [
-  { value: "task.reviewed", label: "task.reviewed — fires when a reviewer approves, rejects, or requests revision" },
-  { value: "export.ready", label: "export.ready — fires when a requested dataset export finishes processing" },
+  { value: "task.completed", label: "task.completed: a task has all the accepted answers it needs" },
+  { value: "task.reviewed", label: "task.reviewed: a reviewer decided on one answer" },
+  { value: "export.ready", label: "export.ready: a dataset export is ready to download" },
+  { value: "project.live", label: "project.live: a project was approved and opened to trainers" },
 ];
 
 export type WebhookRow = {
@@ -62,6 +61,7 @@ function RevealedSecret({ value }: { value: string }) {
 export function WebhookManager({ webhooks, canManage }: { webhooks: WebhookRow[]; canManage: boolean }) {
   const [createState, createAction, creating] = useActionState(createWebhook, initial);
   const [deleteState, deleteAction, deleting] = useActionState(deleteWebhook, initial);
+  const [testState, testAction, testing] = useActionState(testWebhook, initial);
 
   return (
     <div className="space-y-5">
@@ -79,6 +79,8 @@ export function WebhookManager({ webhooks, canManage }: { webhooks: WebhookRow[]
           {deleteState.message}
         </p>
       ) : null}
+
+      {testState.message ? <p role="status" className={testState.status === "error" ? "text-sm text-destructive" : "text-sm text-success"}>{testState.message}</p> : null}
 
       {canManage ? (
         <form action={createAction} className="space-y-3 rounded-lg border border-border p-4">
@@ -140,6 +142,10 @@ export function WebhookManager({ webhooks, canManage }: { webhooks: WebhookRow[]
                 </TableCell>
                 {canManage ? (
                   <TableCell className="text-right">
+                    <form action={testAction} className="inline">
+                      <input type="hidden" name="webhookId" value={w.id} />
+                      <Button type="submit" size="sm" variant="outline" disabled={testing}>{testing ? "Sending…" : "Send test"}</Button>
+                    </form>
                     <form action={deleteAction} className="inline">
                       <input type="hidden" name="webhookId" value={w.id} />
                       <Button type="submit" size="sm" variant="ghost" disabled={deleting}>

@@ -335,8 +335,11 @@ in `resolveOAuthSignIn`, not implicit adapter behavior.
   actually get stored." Dataset exports use a separate synchronous processor
   (`src/server/services/export-processor.ts`): JSONL/CSV content is snapshotted
   in the database and served through an authenticated download route.
-- **Background jobs** — no durable export or webhook queue. Exports run
-  synchronously; webhook delivery is fire-and-forget with no retry queue.
+- **Background jobs** — exports run synchronously. A failed webhook is kept
+  and tried again for about three days, by later events and the daily
+  `/api/cron/follow-up` job.
+- **Stripe** — `/api/webhooks/stripe` only acts on a correctly signed, recent
+  message, and only for the exact invoice amount in USD.
 - **M-Pesa payouts** — deliberately fail closed. The current payout ledger is
   USD-denominated, while Daraja requires whole KES amounts and asynchronous
   settlement callbacks. Until an explicit conversion policy and authenticated

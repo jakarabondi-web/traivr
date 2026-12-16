@@ -1,5 +1,6 @@
 import { LEGAL_VERSION } from "@/config/legal";
 import { prisma } from "@/lib/db/prisma";
+import { signupFields } from "@/server/services/signup-source";
 import type { GlobalRole } from "@/lib/permissions/roles";
 import type { SupportedOAuthProvider } from "@/lib/auth/oauth-providers";
 
@@ -126,6 +127,7 @@ export async function resolveOAuthSignIn(
           avatarUrl: profile.picture ?? null,
           status: "ACTIVE",
           emailVerifiedAt: new Date(),
+          ...(await signupFields()),
           roles: { create: { roleId: roleRow.id } },
           trainerProfile: { create: {} },
           consentRecords: { create: { type: "terms_of_service", version: LEGAL_VERSION } },

@@ -4,6 +4,8 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 // calls we can inspect, which is exactly how the service uses prisma.
 const invoiceFindUnique = vi.fn();
 const txInvoiceUpdate = vi.fn();
+const txInvoiceUpdateMany = vi.fn();
+const txEarningUpdateMany = vi.fn();
 const txInvoiceFindFirst = vi.fn();
 const txAuditLogCreate = vi.fn();
 const txLedgerFindUnique = vi.fn();
@@ -12,8 +14,10 @@ const txLedgerCreate = vi.fn();
 const tx = {
   invoice: {
     update: (...a: unknown[]) => txInvoiceUpdate(...a),
+    updateMany: (...a: unknown[]) => txInvoiceUpdateMany(...a),
     findFirst: (...a: unknown[]) => txInvoiceFindFirst(...a),
   },
+  earning: { updateMany: (...a: unknown[]) => txEarningUpdateMany(...a) },
   auditLog: { create: (...a: unknown[]) => txAuditLogCreate(...a) },
   ledgerTransaction: {
     findUnique: (...a: unknown[]) => txLedgerFindUnique(...a),
@@ -28,7 +32,7 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 
-const { markInvoiceSent, markInvoicePaid, voidInvoice, InvoiceError } = await import(
+const { markInvoiceSent, markInvoicePaid, recordStripePayment, voidInvoice, InvoiceError } = await import(
   "@/server/services/invoices"
 );
 
@@ -46,6 +50,8 @@ const baseInvoice = {
 beforeEach(() => {
   invoiceFindUnique.mockReset();
   txInvoiceUpdate.mockReset().mockResolvedValue({});
+  txInvoiceUpdateMany.mockReset().mockResolvedValue({ count: 1 });
+  txEarningUpdateMany.mockReset().mockResolvedValue({ count: 0 });
   txInvoiceFindFirst.mockReset().mockResolvedValue(null);
   txAuditLogCreate.mockReset().mockResolvedValue({});
   txLedgerFindUnique.mockReset().mockResolvedValue(null);
@@ -62,7 +68,6 @@ describe("invoice transitions post to the ledger", () => {
     await markInvoiceSent({ invoiceId: "inv-1", actorId: "admin-1" });
 
     expect(postedKinds()).toEqual(["invoice.sent"]);
-    // Two updates: the status transition, then the number assignment.
     const numberUpdate = txInvoiceUpdate.mock.calls.find((c) => c[0].data.number);
     expect(numberUpdate?.[0].data.number).toBe("INV-0001");
   });
@@ -91,6 +96,32 @@ describe("invoice transitions post to the ledger", () => {
     invoiceFindUnique.mockResolvedValue({ ...baseInvoice, status: "DRAFT" });
     await voidInvoice({ invoiceId: "inv-1", actorId: "admin-1" });
     expect(txLedgerCreate).not.toHaveBeenCalled();
+  });
+
+  it("posts nothing when another click got there first", async () => {
+    invoiceFindUnique.mockResolvedValue({ ...baseInvoice, status: "SENT" });
+    txInvoiceUpdateMany.mockResolvedValue({ count: 0 });
+    await expect(markInvoicePaid({ invoiceId: "inv-1", actorId: "admin-1" })).rejects.toThrow(InvoiceError);
+    expect(txLedgerCreate).not.toHaveBeenCalled();
+  });
+
+  it("puts the work back to unbilled when an invoice is voided", async () => {
+    invoiceFindUnique.mockResolvedValue({ ...baseInvoice, status: "SENT" });
+    await voidInvoice({ invoiceId: "inv-1", actorId: "admin-1" });
+    expect(txEarningUpdateMany).toHaveBeenCalledWith({ where: { invoiceId: "inv-1" }, data: { invoiceId: null } });
+  });
+
+  it("only accepts a Stripe payment for the full amount, and once", async () => {
+    const pay = (amountCents: number, currency = "usd") => recordStripePayment({ invoiceId: "inv-1", amountCents, currency, reference: "cs_1" });
+    invoiceFindUnique.mockResolvedValue({ ...baseInvoice, status: "SENT" });
+    await expect(pay(99)).rejects.toThrow(InvoiceError);
+    await expect(pay(100_000, "kes")).rejects.toThrow(InvoiceError);
+    expect(txLedgerCreate).not.toHaveBeenCalled();
+    await pay(100_000);
+    expect(postedKinds()).toEqual(["invoice.paid"]);
+    invoiceFindUnique.mockResolvedValue({ ...baseInvoice, status: "PAID" });
+    await pay(100_000);
+    expect(postedKinds()).toEqual(["invoice.paid"]);
   });
 
   it("still refuses illegal transitions", async () => {

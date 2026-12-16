@@ -32,7 +32,7 @@ const SERVICES: FeatureBentoItem[] = [
   {
     icon: <Binary className="size-6" />,
     title: "Red teaming",
-    desc: "Adversarial probes across OWASP LLM01–LLM10, severity-tagged and exported to your tracker.",
+    desc: "Adversarial probes across OWASP LLM01–LLM10, severity-tagged, with results by API or file.",
     tag: "OWASP LLM Top 10",
   },
   {
@@ -44,7 +44,7 @@ const SERVICES: FeatureBentoItem[] = [
   {
     icon: <Globe2 className="size-6" />,
     title: "Multilingual evaluation",
-    desc: "Native-fluency review across 30+ languages and locale variants, confidence-scored per item.",
+    desc: "Review by fluent speakers, with a confidence score on each item.",
     tag: "i18n / L10n",
   },
   {

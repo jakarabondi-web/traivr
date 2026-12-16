@@ -2,7 +2,7 @@
 
 import { useActionState, useState } from "react";
 
-import { markPaidAction, markSentAction, voidAction, type ActionState } from "@/server/actions/invoices";
+import { createInvoiceAction, markPaidAction, markSentAction, voidAction, type ActionState } from "@/server/actions/invoices";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -67,9 +67,9 @@ export function InvoiceActions({ invoiceId, status }: { invoiceId: string; statu
       {status === "DRAFT" ? (
         <ActionDialog
           invoiceId={invoiceId}
-          label="Mark sent"
-          title="Mark this invoice sent?"
-          description="This marks the invoice as issued to the client."
+          label="Send"
+          title="Send this invoice?"
+          description="It gets its number, and the client's admins are emailed."
           action={markSentAction}
           variant="violet"
         />
@@ -84,16 +84,27 @@ export function InvoiceActions({ invoiceId, status }: { invoiceId: string; statu
           variant="violet"
         />
       ) : null}
-      {status === "DRAFT" || status === "SENT" ? (
+      {status === "DRAFT" || status === "SENT" || status === "OVERDUE" ? (
         <ActionDialog
           invoiceId={invoiceId}
           label="Void"
           title="Void this invoice?"
-          description="This permanently voids the invoice. It won't be billed to the client."
+          description="This permanently voids the invoice. The work on it goes back to unbilled."
           action={voidAction}
           variant="destructive"
         />
       ) : null}
     </div>
+  );
+}
+
+export function CreateInvoiceButton({ organizationId }: { organizationId: string }) {
+  const [state, action, pending] = useActionState(createInvoiceAction, initialState);
+  return (
+    <form action={action} className="flex flex-wrap items-center justify-end gap-2">
+      <input type="hidden" name="organizationId" value={organizationId} />
+      {state.status === "error" ? <span role="alert" className="text-xs text-destructive">{state.message}</span> : null}
+      <Button type="submit" size="sm" variant="violet" disabled={pending}>{pending ? "Creating…" : "Create invoice"}</Button>
+    </form>
   );
 }

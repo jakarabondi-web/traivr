@@ -41,11 +41,13 @@ export async function GET(request: Request) {
 }
 
 const createSchema = z.object({
-  dataset_id: z.string().uuid(),
+  dataset_id: z.string().uuid().optional(),
+  /** Shorthand for "everything accepted in this project". */
+  project_id: z.string().uuid().optional(),
   // Parquet is deliberately absent: nothing here can produce one, and a
   // format that silently FAILs is worse than one the schema refuses.
   format: z.enum(["jsonl", "csv"]).default("jsonl"),
-});
+}).refine((d) => d.dataset_id || d.project_id, { path: ["project_id"], message: "Send project_id or dataset_id." });
 
 /**
  * POST /api/v1/exports — request an export. Requires the write scope.
@@ -69,9 +71,14 @@ export async function POST(request: Request) {
   }
 
   const dataset = await prisma.dataset.findFirst({
-    where: { id: parsed.data.dataset_id, organizationId: ctx.organizationId },
+    where: {
+      organizationId: ctx.organizationId,
+      ...(parsed.data.dataset_id ? { id: parsed.data.dataset_id } : { projectId: parsed.data.project_id }),
+    },
+    orderBy: { createdAt: "asc" },
   });
-  if (!dataset) return apiError(404, "not_found", "Dataset not found.");
+  if (!dataset) return apiError(404, "not_found", "No accepted work to export yet.");
+  if (ctx.test) return apiOk({ data: { dry_run: true, valid: true, dataset_id: dataset.id } });
 
   const created = await prisma.export.create({
     data: {

@@ -5,6 +5,7 @@ import { AlertTriangle, Send } from "lucide-react";
 
 import { submitCustomTask, type ActionState } from "@/server/actions/tasks";
 import type { CustomResponseField, CustomTaskSchema } from "@/lib/tasks/custom-schema";
+import { payloadText } from "@/lib/tasks/payload-text";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -81,6 +82,7 @@ export function CustomWorkspace({
     if (!f.required || f.kind === "boolean") return false;
     const v = values[f.key]?.trim() ?? "";
     if (v === "") return true;
+    if (f.kind === "ranking") return v.split(",").length < ((payload[f.source] as unknown[] | undefined)?.length ?? 0);
     if ((f.kind === "text" || f.kind === "textarea") && f.minLength) return v.length < f.minLength;
     return false;
   });
@@ -100,7 +102,7 @@ export function CustomWorkspace({
               {field.label}
             </p>
             <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed">
-              {formatPayloadValue(payload[field.key])}
+              {payloadText(payload[field.key])}
             </p>
           </div>
         ))}
@@ -112,6 +114,7 @@ export function CustomWorkspace({
               <ResponseControl
                 key={field.key}
                 field={field}
+                itemCount={field.kind === "ranking" && Array.isArray(payload[field.source]) ? (payload[field.source] as unknown[]).length : 0}
                 value={values[field.key] ?? ""}
                 readOnly={readOnly}
                 onChange={(v) => setValue(field.key, v)}
@@ -151,7 +154,7 @@ export function CustomWorkspace({
             </div>
           ) : (
             <p className="rounded-lg bg-muted p-3 text-xs text-muted-foreground">
-              This task has been submitted and is read-only.
+              You&apos;ve submitted this task.
             </p>
           )}
         </div>
@@ -160,20 +163,16 @@ export function CustomWorkspace({
   );
 }
 
-/** Objects and arrays in a payload render as pretty JSON, scalars as text. */
-function formatPayloadValue(value: unknown): string {
-  if (value === undefined || value === null) return "—";
-  if (typeof value === "object") return JSON.stringify(value, null, 2);
-  return String(value);
-}
-
 function ResponseControl({
   field,
+  itemCount,
   value,
   readOnly,
   onChange,
 }: {
   field: CustomResponseField;
+  /** For a ranking: how many items there are to order. */
+  itemCount: number;
   value: string;
   readOnly: boolean;
   onChange: (value: string) => void;
@@ -266,6 +265,27 @@ function ResponseControl({
               {n}
             </button>
           ))}
+        </div>
+      ) : null}
+
+      {field.kind === "ranking" ? (
+        <div className="mt-2 space-y-2">
+          <input type="hidden" name={id} value={value} />
+          <p className="text-xs text-muted-foreground">
+            {value ? `Best to worst: ${value.split(",").join(" › ")}` : "Tap the best one first, then the next best, and so on."}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {Array.from({ length: itemCount }, (_, i) => String(i + 1)).map((n) => {
+              const place = value ? value.split(",").indexOf(n) : -1;
+              return (
+                <button key={n} type="button" disabled={readOnly || place >= 0} onClick={() => onChange(value ? `${value},${n}` : n)}
+                  className={cn("min-h-11 rounded-md border px-4 text-sm", place >= 0 ? "border-primary bg-primary text-primary-foreground" : "border-input hover:border-primary")}>
+                  Response {n}{place >= 0 ? ` · #${place + 1}` : ""}
+                </button>
+              );
+            })}
+            {!readOnly && value ? <button type="button" onClick={() => onChange("")} className="min-h-11 px-2 text-sm underline">Start again</button> : null}
+          </div>
         </div>
       ) : null}
 

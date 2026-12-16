@@ -11,7 +11,8 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "@/components/ui/badge-status";
-import { InvoiceActions } from "@/components/admin/invoice-actions";
+import { unbilledWork } from "@/server/services/invoices";
+import { CreateInvoiceButton, InvoiceActions } from "@/components/admin/invoice-actions";
 import { Fragment } from "react";
 
 export const metadata: Metadata = { title: "Invoices" };
@@ -32,6 +33,14 @@ export default async function InvoicesPage() {
     }),
     prisma.invoice.groupBy({ by: ["status"], _sum: { amountCents: true } }),
   ]);
+  const orgs = canManage
+    ? await prisma.organization.findMany({
+        where: { projects: { some: { id: { in: (await prisma.earning.findMany({ where: { invoiceId: null, submissionId: { not: null } }, distinct: ["projectId"], select: { projectId: true } })).flatMap((e) => e.projectId ?? []) } } } },
+        select: { id: true, name: true, feePercent: true },
+        orderBy: { name: "asc" },
+      })
+    : [];
+  const toBill = (await Promise.all(orgs.map(async (o) => ({ ...o, work: (await unbilledWork(o.id)).flatMap((p) => p.earnings) })))).filter((o) => o.work.length > 0);
   const sumFor = (s: string) => totals.find((t) => t.status === s)?._sum.amountCents ?? 0;
 
   return (
@@ -43,10 +52,30 @@ export default async function InvoicesPage() {
         <KpiCard label="Overdue" value={usd(sumFor("OVERDUE"))} trend={sumFor("OVERDUE") > 0 ? "down" : "flat"} />
         <KpiCard label="Draft" value={usd(sumFor("DRAFT"))} />
       </div>
+      {toBill.length > 0 ? (
+        <Card>
+          <CardContent className="space-y-3 pt-6 pb-6">
+            <h2 className="text-base font-semibold">Ready to bill</h2>
+            <ul className="divide-y divide-border">
+              {toBill.map((o) => (
+                <li key={o.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                  <div>
+                    <p className="font-medium">{o.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {o.work.length} accepted task{o.work.length === 1 ? "" : "s"} · {usd(o.work.reduce((n, e) => n + e.baseCents, 0))} to trainers · {o.feePercent === null ? "fee not set" : `${o.feePercent}% fee`}
+                    </p>
+                  </div>
+                  <CreateInvoiceButton organizationId={o.id} />
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      ) : null}
       <Card>
         <CardContent className="pt-6 pb-6">
           {invoices.length === 0 ? (
-            <EmptyState icon={Receipt} title="No invoices yet" description="Client invoices will appear here once billing runs." />
+            <EmptyState icon={Receipt} title="No invoices yet" description="Accepted work shows here, ready to bill." />
           ) : (
             <Table>
               <TableHeader><TableRow>

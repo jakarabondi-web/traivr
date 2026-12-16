@@ -15,6 +15,7 @@ export type Action =
   | "trainer.approve"
   | "trainer.suspend"
   | "assignment.match"
+  | "client.approve"
   | "risk.resolve"
   | "payment.approve"
   | "payment.issue"
@@ -33,6 +34,7 @@ const RULES: Record<Action, GlobalRole[]> = {
   "trainer.approve": ["OPERATIONS_MANAGER", "SUPER_ADMIN"],
   "trainer.suspend": ["OPERATIONS_MANAGER", "SUPER_ADMIN"],
   "assignment.match": ["OPERATIONS_MANAGER", "SUPER_ADMIN"],
+  "client.approve": ["OPERATIONS_MANAGER", "SUPER_ADMIN"],
   "risk.resolve": ["QUALITY_MANAGER", "OPERATIONS_MANAGER", "SUPER_ADMIN"],
   "payment.approve": ["FINANCE_MANAGER", "SUPER_ADMIN"],
   "payment.issue": ["FINANCE_MANAGER", "SUPER_ADMIN"],

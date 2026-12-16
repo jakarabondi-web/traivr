@@ -26,7 +26,7 @@ export default function AboutPage() {
           <p>
             We started from a simple observation: as models get more capable, the quality of the humans in the loop
             matters more, not less. Every workflow on the platform — from qualification testing to multi-stage
-            review to consensus scoring — exists to keep that human signal reliable.
+            review to second opinions — exists to keep that human signal reliable.
           </p>
           <p>
             Our team combines backgrounds in applied AI, operations, and trust & safety. We&apos;re building the

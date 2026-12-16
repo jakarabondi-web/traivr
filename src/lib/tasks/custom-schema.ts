@@ -47,6 +47,8 @@ const responseFieldSchema = z.discriminatedUnion("kind", [
   /** 1..max integer scale, rendered as rating buttons. */
   z.object({ ...responseFieldBase, kind: z.literal("rating"), max: z.number().int().min(2).max(10).default(5) }),
   z.object({ ...responseFieldBase, kind: z.literal("boolean") }),
+  /** Orders the items of a list in the task, best first. Stored as positions counted from 1. */
+  z.object({ ...responseFieldBase, kind: z.literal("ranking"), source: keySchema }),
 ]);
 
 function uniqueKeys(fields: { key: string }[]): boolean {
@@ -94,7 +96,8 @@ export type ResponseValidationError = { field: string; message: string };
  */
 export function validateCustomResponses(
   schema: CustomTaskSchema,
-  values: Record<string, unknown>
+  values: Record<string, unknown>,
+  payload: Record<string, unknown> = {}
 ): { ok: true; responses: Record<string, unknown> } | { ok: false; errors: ResponseValidationError[] } {
   const errors: ResponseValidationError[] = [];
   const responses: Record<string, unknown> = {};
@@ -145,6 +148,15 @@ export function validateCustomResponses(
       }
       case "boolean": {
         responses[field.key] = raw === true || raw === "true" || raw === "on" || raw === "1";
+        break;
+      }
+      case "ranking": {
+        const order = String(raw).split(",").map(Number);
+        const items = payload[field.source];
+        const size = Array.isArray(items) ? items.length : 0;
+        const complete = size > 0 && order.length === size && new Set(order).size === size && order.every((n) => Number.isInteger(n) && n >= 1 && n <= size);
+        if (complete) responses[field.key] = order;
+        else errors.push({ field: field.key, message: `${field.label}: put every item in order.` });
         break;
       }
     }

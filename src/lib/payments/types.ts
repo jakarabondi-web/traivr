@@ -1,4 +1,4 @@
-export type PayoutProviderKey = "STRIPE_CONNECT" | "MPESA";
+export type PayoutProviderKey = "STRIPE_CONNECT" | "MPESA" | "PAYPAL" | "WISE";
 
 export type PayoutRequestInput = {
   payoutRequestId: string;
@@ -19,6 +19,8 @@ export type PayoutResult =
 export interface PayoutProvider {
   readonly key: PayoutProviderKey;
   readonly label: string;
+  /** Paid by a person outside the site, who then records the reference here. */
+  readonly manual?: boolean;
   /** True when the provider has no real credentials configured and is simulating. */
   isMocked(): boolean;
   send(input: PayoutRequestInput): Promise<PayoutResult>;

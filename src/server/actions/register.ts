@@ -9,6 +9,7 @@ import { LEGAL_VERSION } from "@/config/legal";
 import { prisma } from "@/lib/db/prisma";
 import { checkRateLimit, clientIpFrom } from "@/lib/security/rate-limit";
 import type { GlobalRole } from "@/lib/permissions/roles";
+import { signupFields } from "@/server/services/signup-source";
 import { issueEmailVerification } from "@/server/services/email-verification";
 
 const registerSchema = z.object({
@@ -104,6 +105,7 @@ export async function registerUser(_prev: RegisterState, formData: FormData): Pr
       lastName,
       passwordHash,
       status: "PENDING",
+      ...(await signupFields()),
       roles: { create: { roleId: roleRow.id } },
       ...(role === "TRAINER" ? { trainerProfile: { create: {} } } : {}),
       consentRecords: {

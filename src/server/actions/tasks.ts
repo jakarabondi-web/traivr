@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import type { Prisma } from "@prisma/client";
@@ -8,14 +9,61 @@ import type { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
 import { assertCanAccessAssignments, GateError } from "@/server/services/trainer-gate";
+import { schemaFor } from "@/lib/tasks/builtin-schemas";
+import { settleTask } from "@/server/services/task-state";
+import { AssignmentError, assignNextTask, BudgetSpentError } from "@/server/services/assignment";
 import { checkSubmissionSimilarity } from "@/server/services/plagiarism";
 import {
   customResponseText,
-  parseCustomSchema,
   validateCustomResponses,
 } from "@/lib/tasks/custom-schema";
 
 export type ActionState = { status: "idle" | "success" | "error"; message?: string };
+
+/** Saves the work and closes the assignment together. Null when it was already closed, such as by a double click. */
+async function saveSubmission(args: { data: Prisma.TaskSubmissionUncheckedCreateInput }, assignmentId: string) {
+  return prisma.$transaction(async (tx) => {
+    const closed = await tx.taskAssignment.updateMany({ where: { id: assignmentId, completedAt: null }, data: { completedAt: new Date() } });
+    if (closed.count === 0) return null;
+    const created = await tx.taskSubmission.create(args);
+    await settleTask(tx, args.data.taskId);
+    return created;
+  });
+}
+
+/** Tells the client once a day, at most, that a project has run out of money. */
+async function tellClientBudgetSpent(projectId: string) {
+  const project = await prisma.project.findUnique({
+    where: { id: projectId },
+    select: { name: true, organization: { select: { members: { where: { role: "ADMIN" }, select: { userId: true } } } } },
+  });
+  if (!project) return;
+  const link = `/client/projects/${projectId}`;
+  const recent = await prisma.notification.findFirst({ where: { type: "budget_spent", link, createdAt: { gt: new Date(Date.now() - 86_400_000) } }, select: { id: true } });
+  if (recent) return;
+  await prisma.notification.createMany({
+    data: project.organization.members.map((m) => ({ userId: m.userId, type: "budget_spent", title: "Project budget used up", body: `${project.name} has no budget left, so no new tasks are being handed out.`, link })),
+  });
+}
+
+/** Opens the trainer's next task on a project they're matched to. */
+export async function getNextTask(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const session = await auth();
+  if (!session?.user) return { status: "error", message: "Not signed in." };
+  const projectId = String(formData.get("projectId") ?? "");
+
+  let next;
+  try {
+    next = await assignNextTask({ userId: session.user.id, projectId });
+  } catch (err) {
+    if (err instanceof BudgetSpentError) await tellClientBudgetSpent(projectId);
+    if (err instanceof GateError || err instanceof AssignmentError) return { status: "error", message: err.message };
+    throw err;
+  }
+  revalidatePath("/trainer/tasks");
+  if (!next) return { status: "success", message: "No tasks are waiting right now. Check back soon." };
+  redirect(`/trainer/tasks/${next.taskId}`);
+}
 
 const submitSchema = z.object({
   taskId: z.string().uuid(),
@@ -69,10 +117,13 @@ export async function submitTask(_prev: ActionState, formData: FormData): Promis
     citation: formData.get("flag_citation") === "on",
   };
 
-  const priorVersions = await prisma.taskSubmission.count({ where: { taskId } });
+  const priorVersions = await prisma.taskSubmission.count({ where: { taskId, submittedById: session.user.id } });
 
-  const [created] = await prisma.$transaction([
-    prisma.taskSubmission.create({
+  if (Object.keys(scores).length < 6 || Object.values(scores).some((n) => !Number.isInteger(n) || n < 1 || n > 5)) {
+    return { status: "error", message: "Score every line of the rubric from 1 to 5." };
+  }
+
+  const created = await saveSubmission({
       data: {
         taskId,
         submittedById: session.user.id,
@@ -80,13 +131,8 @@ export async function submitTask(_prev: ActionState, formData: FormData): Promis
         durationSeconds,
         version: priorVersions + 1,
       },
-    }),
-    prisma.taskAssignment.update({
-      where: { id: assignment.id },
-      data: { completedAt: new Date() },
-    }),
-    prisma.task.update({ where: { id: taskId }, data: { status: "SUBMITTED" } }),
-  ]);
+    }, assignment.id);
+  if (!created) return { status: "error", message: "You've already submitted this task." };
 
   // Best-effort: a plagiarism check that fails shouldn't block a submission
   // that's already recorded. It runs after the transaction commits so it
@@ -110,9 +156,9 @@ const customSubmitSchema = z.object({
 });
 
 /**
- * Submission path for CUSTOM projects. The response fields are defined by
- * the project's template, so validation happens against that schema rather
- * than a fixed zod shape — the browser's controls enforce the same rules,
+ * Submission path for every task type with a schema-driven screen. The
+ * response fields come from that schema, so validation happens against it
+ * rather than a fixed zod shape — the browser's controls enforce the same rules,
  * but the browser is a convenience, not a boundary.
  */
 export async function submitCustomTask(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -141,15 +187,12 @@ export async function submitCustomTask(_prev: ActionState, formData: FormData): 
   });
   if (!assignment) return { status: "error", message: "This task isn't assigned to you." };
   if (assignment.completedAt) return { status: "error", message: "You've already submitted this task." };
-  if (assignment.task.project.taskType !== "CUSTOM") {
-    return { status: "error", message: "This task doesn't use a custom schema." };
-  }
-
   const template = await prisma.taskTemplate.findFirst({
     where: { projectId: assignment.task.projectId },
     orderBy: { createdAt: "asc" },
   });
-  const schema = template ? parseCustomSchema(template.schema) : null;
+  const payload = assignment.task.payload as Record<string, unknown>;
+  const schema = schemaFor(assignment.task.project.taskType, template);
   if (!schema) return { status: "error", message: "This project's task schema is missing." };
 
   // Response inputs arrive as field_<key> — collected into a map keyed the
@@ -159,15 +202,14 @@ export async function submitCustomTask(_prev: ActionState, formData: FormData): 
     if (key.startsWith("field_")) values[key.slice(6)] = value;
   }
 
-  const validated = validateCustomResponses(schema, values);
+  const validated = validateCustomResponses(schema, values, payload);
   if (!validated.ok) {
     return { status: "error", message: validated.errors[0]?.message ?? "Check your responses." };
   }
 
-  const priorVersions = await prisma.taskSubmission.count({ where: { taskId } });
+  const priorVersions = await prisma.taskSubmission.count({ where: { taskId, submittedById: session.user.id } });
 
-  const [created] = await prisma.$transaction([
-    prisma.taskSubmission.create({
+  const created = await saveSubmission({
       data: {
         taskId,
         submittedById: session.user.id,
@@ -175,13 +217,8 @@ export async function submitCustomTask(_prev: ActionState, formData: FormData): 
         durationSeconds,
         version: priorVersions + 1,
       },
-    }),
-    prisma.taskAssignment.update({
-      where: { id: assignment.id },
-      data: { completedAt: new Date() },
-    }),
-    prisma.task.update({ where: { id: taskId }, data: { status: "SUBMITTED" } }),
-  ]);
+    }, assignment.id);
+  if (!created) return { status: "error", message: "You've already submitted this task." };
 
   const freeText = customResponseText(schema, validated.responses);
   if (freeText) {

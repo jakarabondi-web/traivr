@@ -72,6 +72,8 @@ export async function recordReview(_prev: ActionState, formData: FormData): Prom
     throw err;
   }
 
-  revalidatePath("/trainer/review");
-  redirect("/trainer/review?done=1");
+  // Staff review from their own side of the site.
+  const home = formData.get("from") === "admin" ? "/admin/reviews/work" : "/trainer/review";
+  revalidatePath(home);
+  redirect(`${home}?done=1`);
 }

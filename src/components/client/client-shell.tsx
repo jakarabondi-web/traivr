@@ -35,7 +35,7 @@ function buildNavSections(counts: { activeProjects: number; readyExports: number
     {
       label: "Developer",
       items: [
-        { href: "/client/api", label: "API & webhooks", icon: Code2 },
+        { href: "/client/api", label: "Connect", icon: Code2 },
         { href: "/client/security", label: "Security", icon: ShieldCheck },
         { href: "/client/settings", label: "Settings", icon: Settings },
       ],

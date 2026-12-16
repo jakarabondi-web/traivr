@@ -15,6 +15,9 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/badge-status";
 import { WeeklyTaskChart, type WeeklyTaskPoint } from "@/components/charts/weekly-task-chart";
+import { InviteCard } from "@/components/trainer/invite-card";
+import { appUrl } from "@/lib/app-url";
+import { referralCodeFor } from "@/server/services/signup-source";
 import { GateBanner } from "@/components/trainer/gate-banner";
 import { OnboardingProgress } from "@/components/trainer/onboarding-progress";
 import type { TrainerGateState } from "@/lib/permissions/gating";
@@ -143,6 +146,7 @@ export default async function TrainerDashboardPage() {
     prisma.identityVerification.findUnique({ where: { userId }, select: { status: true, expiresAt: true, providerRef: true } }),
   ]);
 
+  const [inviteCode, joined] = await Promise.all([referralCodeFor(userId), prisma.user.count({ where: { referredById: userId } })]);
   const identityExpiresAt =
     identityVerification && effectiveIdentityStatus(identityVerification) === "VERIFIED" ? identityVerification.expiresAt : null;
   const identityExpiry = credentialExpiryStatus(identityExpiresAt);
@@ -329,6 +333,8 @@ export default async function TrainerDashboardPage() {
           View earnings
         </Link>
       </p>
+
+      <InviteCard link={`${appUrl()}/apply?ref=${inviteCode}`} joined={joined} />
     </div>
   );
 }

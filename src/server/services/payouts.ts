@@ -35,16 +35,18 @@ export async function processPayoutRequest(params: {
   // Checked before anything is written: the request stays in the queue and the
   // earnings stay reserved, so it can be approved once the provider is live.
   const provider = getPayoutProvider(request.provider);
-  if (provider.isMocked() && !simulationsAllowed()) {
+  if (provider.manual || (provider.isMocked() && !simulationsAllowed())) {
     throw new PayoutError(
-      `${provider.label} isn't connected, so no money can be sent. The request is still in the queue.`
+      `${provider.label} isn't connected, so the site can't send this. Pay it yourself, then choose Record payment.`
     );
   }
 
-  await prisma.payoutRequest.update({
-    where: { id: request.id },
+  // Only one click can take it out of the queue, so it can't be sent twice.
+  const claimed = await prisma.payoutRequest.updateMany({
+    where: { id: request.id, status: { in: ["REQUESTED", "APPROVED"] } },
     data: { status: "PROCESSING", processedBy: params.actorId },
   });
+  if (claimed.count === 0) throw new PayoutError("Someone else is already handling this payout.");
 
   const providerAmount = request.provider === "MPESA" ? mpesaProviderAmount(request.amountCents) : undefined;
   if (request.provider === "MPESA" && providerAmount === null) {
@@ -192,7 +194,9 @@ export async function rejectPayoutRequest(params: {
 }) {
   const request = await prisma.payoutRequest.findUnique({ where: { id: params.payoutRequestId } });
   if (!request) throw new PayoutError("Payout request not found.");
-  if (request.status === "PAID") throw new PayoutError("Cannot reject a payout that has already been paid.");
+  // Never while it's being sent: the money may already have left, and declining
+  // would put the same earnings back in the wallet.
+  if (request.status !== "REQUESTED" && request.status !== "APPROVED") throw new PayoutError(`This payout is already ${request.status.toLowerCase()}, so it can't be declined.`);
 
   await prisma.$transaction([
     prisma.payoutRequest.update({
@@ -224,4 +228,29 @@ export async function rejectPayoutRequest(params: {
       },
     }),
   ]);
+}
+
+/**
+ * Records a payment someone made outside the site (M-Pesa, PayPal, Wise or a
+ * bank), with the reference from the receipt. Also settles one the site sent
+ * but never heard back about.
+ */
+export async function recordManualPayout(params: { payoutRequestId: string; actorId: string; reference: string }) {
+  const request = await prisma.payoutRequest.findUnique({ where: { id: params.payoutRequestId } });
+  if (!request) throw new PayoutError("Payout request not found.");
+  if (request.userId === params.actorId) throw new PayoutError("Someone else has to record your own payout.");
+  const used = await prisma.payoutRequest.findFirst({ where: { providerReference: params.reference, id: { not: request.id } }, select: { id: true } });
+  if (used) throw new PayoutError("That reference is already on another payout. Check the receipt.");
+
+  await prisma.$transaction(async (tx) => {
+    const claimed = await tx.payoutRequest.updateMany({
+      where: { id: request.id, status: { in: ["REQUESTED", "APPROVED", "PROCESSING"] } },
+      data: { status: "PAID", providerReference: params.reference, processedAt: new Date(), processedBy: params.actorId },
+    });
+    if (claimed.count === 0) throw new PayoutError(`This payout is already ${request.status.toLowerCase()}.`);
+    await tx.earning.updateMany({ where: { payoutRequestId: request.id }, data: { status: "PAID" } });
+    await postPayoutPaid(tx, { payoutRequestId: request.id, userId: request.userId, amountCents: request.amountCents, actorId: params.actorId, description: `Payout recorded by hand (${params.reference})` });
+    await tx.notification.create({ data: { userId: request.userId, type: "payout_sent", title: "Payout sent", body: `$${(request.amountCents / 100).toFixed(2)} is on its way. Reference: ${params.reference}`, link: "/trainer/payments" } });
+    await tx.auditLog.create({ data: { actorId: params.actorId, action: "payout.recorded", entityType: "PayoutRequest", entityId: request.id, metadata: { amountCents: request.amountCents, provider: request.provider, reference: params.reference } } });
+  });
 }

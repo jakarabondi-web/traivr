@@ -6,6 +6,10 @@ import { headers } from "next/headers";
 
 import { sendEmail } from "@/lib/email/client";
 import { brand } from "@/config/brand";
+import { prisma } from "@/lib/db/prisma";
+import { later } from "@/lib/later";
+import { staffAlertEmail } from "@/emails/trainer";
+import { readSource } from "@/server/services/signup-source";
 import { checkRateLimit, clientIpFrom } from "@/lib/security/rate-limit";
 
 const contactSchema = z.object({
@@ -49,11 +53,10 @@ export async function submitContactForm(_prev: ContactState, formData: FormData)
   });
   if (!throttle.ok) return { status: "success" };
 
-  await sendEmail({
-    to: brand.salesEmail,
-    subject: `New demo request from ${parsed.data.company}`,
-    html: `<p><strong>${parsed.data.name}</strong> (${parsed.data.workEmail}) at ${parsed.data.company} requested a demo.</p><p>${parsed.data.useCase}</p>`,
-  });
+  // Saved first, so a failed email never loses someone who wants to buy.
+  const { name, workEmail, company, useCase } = parsed.data;
+  await prisma.salesLead.create({ data: { name, workEmail: workEmail.toLowerCase(), company, useCase, source: await readSource() } });
+  later(() => sendEmail({ to: brand.salesEmail, ...staffAlertEmail(`New request from ${company}`, `${name} (${workEmail}) at ${company}: ${useCase}`, "/admin/clients") }));
 
   return { status: "success" };
 }

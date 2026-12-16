@@ -10,7 +10,8 @@ import { PageHeader } from "@/components/shared/page-header";
 import { GateBlocked } from "@/components/trainer/gate-banner";
 import { PairwiseWorkspace, type PairwisePayload } from "@/components/tasks/pairwise-workspace";
 import { CustomWorkspace } from "@/components/tasks/custom-workspace";
-import { parseCustomSchema } from "@/lib/tasks/custom-schema";
+import { instructionsFor, schemaFor } from "@/lib/tasks/builtin-schemas";
+import { NextTaskButton } from "@/components/trainer/next-task-button";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/badge-status";
 
@@ -37,7 +38,15 @@ export default async function TaskWorkspacePage({ params }: { params: Promise<{ 
       task: {
         include: {
           project: { include: { rubrics: true } },
-          submissions: { where: { submittedById: session.user.id }, orderBy: { version: "desc" }, take: 1 },
+          submissions: {
+            where: { submittedById: session.user.id },
+            orderBy: { version: "desc" },
+            take: 1,
+            include: {
+              reviews: { orderBy: { createdAt: "desc" }, take: 1, select: { decision: true, feedback: true } },
+              adjudication: { select: { status: true, finalDecision: true, notes: true } },
+            },
+          },
         },
       },
     },
@@ -50,22 +59,16 @@ export default async function TaskWorkspacePage({ params }: { params: Promise<{ 
   const readOnly = Boolean(assignment.completedAt);
   const isCustom = task.project.taskType === "CUSTOM";
 
-  // A CUSTOM project's workspace is defined by its template: which payload
-  // fields to show, which responses to collect, and the instructions text.
-  const customSchema = isCustom
-    ? parseCustomSchema(
-        (
-          await prisma.taskTemplate.findFirst({
-            where: { projectId: task.projectId },
-            orderBy: { createdAt: "asc" },
-          })
-        )?.schema
-      )
-    : null;
+  const payload = task.payload as Record<string, unknown>;
+  const template = await prisma.taskTemplate.findFirst({ where: { projectId: task.projectId }, orderBy: { createdAt: "asc" } });
+  const schema = schemaFor(task.project.taskType, template, payload);
+  const instructions = instructionsFor(task.project.taskType, template);
 
-  const instructions = customSchema
-    ? customSchema.instructions
-    : "Read the prompt, then choose the response that better serves the user. Judge on accuracy and usefulness — not length or confidence of tone. Explain your reasoning specifically, and flag anything unsafe or factually wrong.";
+  // The latest word on this work: a lead reviewer's ruling beats a review.
+  const ruling = latest?.adjudication?.status === "RESOLVED" ? latest.adjudication : null;
+  const decision = ruling?.finalDecision ?? latest?.reviews[0]?.decision;
+  const feedback = ruling?.notes ?? latest?.reviews[0]?.feedback;
+  const status = readOnly ? (decision ?? "SUBMITTED") : decision === "REVISION_REQUESTED" ? "REVISION_REQUESTED" : "IN_PROGRESS";
 
   return (
     <div className="space-y-6">
@@ -73,13 +76,23 @@ export default async function TaskWorkspacePage({ params }: { params: Promise<{ 
         <Button variant="ghost" size="sm" asChild>
           <Link href="/trainer/tasks"><ArrowLeft className="size-4" /> All tasks</Link>
         </Button>
-        <StatusBadge status={task.status} />
+        <StatusBadge status={status} />
+        {readOnly ? <div className="ml-auto"><NextTaskButton projectId={task.projectId} /></div> : null}
       </div>
 
       <PageHeader
         title={task.project.name}
         description={`Task ${task.id.slice(0, 8)} · ${task.project.taskType.replace(/_/g, " ").toLowerCase()}`}
       />
+
+      {feedback && decision ? (
+        <div role="status" className={decision === "APPROVED" ? "rounded-xl border border-success/40 bg-success/10 p-4" : "rounded-xl border border-warning/50 bg-warning/10 p-4"}>
+          <p className="text-sm font-medium">
+            {decision === "REVISION_REQUESTED" ? "Change this, then submit again" : decision === "REJECTED" ? "Not accepted" : "Reviewer's note"}
+          </p>
+          <p className="mt-1 whitespace-pre-wrap text-sm">{feedback}</p>
+        </div>
+      ) : null}
 
       <div className="rounded-xl border border-border bg-surface p-4">
         <p className="flex items-center gap-1.5 text-sm font-medium">
@@ -88,11 +101,12 @@ export default async function TaskWorkspacePage({ params }: { params: Promise<{ 
         <p className="mt-1.5 whitespace-pre-wrap text-sm text-muted-foreground">{instructions}</p>
       </div>
 
-      {customSchema ? (
+      {schema ? (
         <CustomWorkspace
           taskId={task.id}
-          schema={customSchema}
-          payload={task.payload as Record<string, unknown>}
+          key={latest?.id ?? "new"}
+          schema={schema}
+          payload={payload}
           readOnly={readOnly}
           existing={
             latest ? (latest.content as { responses?: Record<string, unknown> }).responses : undefined
@@ -104,12 +118,13 @@ export default async function TaskWorkspacePage({ params }: { params: Promise<{ 
         </p>
       ) : (
         <PairwiseWorkspace
+          key={latest?.id ?? "new"}
           taskId={task.id}
           payload={task.payload as unknown as PairwisePayload}
           readOnly={readOnly}
           existing={
             latest
-              ? (latest.content as { preferred?: string; confidence?: number; justification?: string })
+              ? (latest.content as { preferred?: string; confidence?: number; justification?: string; scores?: Record<string, number> })
               : undefined
           }
         />

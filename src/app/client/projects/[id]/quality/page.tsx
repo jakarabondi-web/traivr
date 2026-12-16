@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, Gauge, Target, Handshake, RefreshCw, AlertTriangle } from "lucide-react";
 
 import { prisma } from "@/lib/db/prisma";
+import { mainAnswer } from "@/lib/tasks/builtin-schemas";
 import { loadClientProject } from "@/server/services/client-project";
 import { krippendorffAlpha, majorityAgreement, bandFor, type Rating } from "@/lib/analytics/agreement";
 import { PageHeader } from "@/components/shared/page-header";
@@ -37,8 +38,8 @@ export default async function ProjectQualityPage({ params }: { params: Promise<{
 
   const ratings: Rating[] = submissions
     .map((s) => {
-      const c = s.content as { preferred?: string } | null;
-      return c?.preferred ? { itemId: s.taskId, raterId: s.submittedById, value: c.preferred } : null;
+      const answer = mainAnswer(s.content);
+      return answer ? { itemId: s.taskId, raterId: s.submittedById, value: answer } : null;
     })
     .filter((r): r is Rating => r !== null);
 

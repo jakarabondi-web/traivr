@@ -72,6 +72,11 @@ model User {
   /// this is the only revocation lever available — checked on every request
   /// in the auth jwt() callback against the value embedded in the token.
   sessionVersion    Int       @default(0)
+  /// This person's own invite code, and who invited them.
+  referralCode      String?   @unique
+  referredById      String?
+  /// Where they came from: a campaign name or the site that linked here.
+  signupSource      String?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
   deletedAt         DateTime?
@@ -272,6 +277,9 @@ model Organization {
   useCase      String?
   status       OrganizationStatus @default(TRIAL)
   securityTier String?
+  /// Added on top of trainer pay when this client is invoiced, in percent.
+  /// Set by staff when the company is approved; no invoice without it.
+  feePercent   Int?
   /// Email domain that routes to this organization's SSO, e.g. "acme.com".
   /// Verified before enforcement so a tenant can't claim a domain it does
   /// not control.
@@ -365,6 +373,8 @@ model TrainerProfile {
   qualityScore        Float?  @default(0)
   reliabilityScore     Float?  @default(0)
   onboardingStep       Int     @default(0)
+  /// LinkedIn, portfolio or similar, for the reviewer.
+  profileUrl           String?
   sensitiveContentOptIn Boolean @default(false)
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
@@ -853,6 +863,8 @@ model Project {
   consensusOverlap Int           @default(1)
   securityLevel    String        @default("standard")
   containsSensitiveContent Boolean @default(false)
+  /// Trainers qualified in this domain join without waiting for staff.
+  autoMatch        Boolean       @default(true)
   startDate        DateTime?
   applicationDeadline DateTime?
   createdAt        DateTime      @default(now())
@@ -1291,6 +1303,8 @@ model DatasetItem {
   id        String @id @default(uuid())
   datasetId String
   content   Json
+  /// The approved submission this row came from, so it lands once and can be withdrawn.
+  submissionId String? @unique
   addedAt   DateTime @default(now())
 
   dataset Dataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
@@ -1379,6 +1393,10 @@ model Earning {
   status         EarningStatus @default(PENDING_REVIEW)
   paymentAccountId String?
   payoutRequestId  String?
+  /// The approved work this pays for.
+  submissionId     String?
+  /// Set once the client has been billed for it.
+  invoiceId        String?
   expectedPaymentDate DateTime?
   createdAt      DateTime      @default(now())
 
@@ -1386,7 +1404,10 @@ model Earning {
   account PaymentAccount? @relation(fields: [paymentAccountId], references: [id])
   payoutRequest PayoutRequest? @relation(fields: [payoutRequestId], references: [id])
   payments Payment[]
+  invoice  Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
 
+  @@index([projectId, invoiceId])
+  @@index([submissionId])
   @@map("earnings")
 }
 
@@ -1413,6 +1434,8 @@ model Payment {
 enum PayoutProvider {
   STRIPE_CONNECT
   MPESA
+  WISE
+  PAYPAL
 }
 
 enum PayoutRequestStatus {
@@ -1481,6 +1504,7 @@ model Invoice {
 
   organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   lineItems    InvoiceLineItem[]
+  earnings     Earning[]
 
   @@map("invoices")
 }
@@ -1802,9 +1826,39 @@ model WebhookDelivery {
   payload    Json
   statusCode Int?
   success    Boolean  @default(false)
+  attempts   Int      @default(1)
+  /// When to try again. Null once delivered or given up on.
+  nextAttemptAt DateTime?
   createdAt  DateTime @default(now())
 
   webhook Webhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
 
+  @@index([nextAttemptAt])
   @@map("webhook_deliveries")
+}
+
+/// One row per nudge sent, so nobody gets the same reminder twice.
+model OnboardingReminder {
+  id     String   @id @default(uuid())
+  userId String
+  stage  String
+  step   Int
+  sentAt DateTime @default(now())
+
+  @@unique([userId, stage, step])
+  @@map("onboarding_reminders")
+}
+
+/// A company that asked to talk to us. Kept so a failed email never loses one.
+model SalesLead {
+  id        String    @id @default(uuid())
+  name      String
+  workEmail String
+  company   String
+  useCase   String
+  source    String?
+  handledAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@map("sales_leads")
 }

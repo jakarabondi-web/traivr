@@ -130,9 +130,9 @@ const SERVICES: ServiceOrbitItem[] = [
     icon: <Globe2 className="size-6" />,
     title: "Multilingual evaluation",
     label: "Multilingual",
-    desc: "Native-fluency reviewers across 30+ languages catch what machine translation checks miss — idiom, tone, and cultural nuance — so your model reads naturally to a real speaker, not just correctly to a parser.",
+    desc: "Fluent speakers catch what machine translation checks miss — idiom, tone, and cultural nuance — so your model reads naturally to a real speaker, not just correctly to a parser.",
     tag: "i18n / L10n",
-    chips: ["Native fluency", "30+ languages", "Cultural nuance"],
+    chips: ["Native fluency", "Cultural nuance"],
   },
   {
     icon: <Code2 className="size-6" />,
@@ -166,8 +166,8 @@ const EXPERT_CATEGORIES = [
 
 const CLIENT_STEPS = [
   { title: "Define the project", desc: "Set your task type, rubric, domain, and quality bar in the project wizard.", icon: <Target className="size-6" /> },
-  { title: "Match with verified experts", desc: "Our matching engine pairs your project with qualified, available specialists.", icon: <UserCheck className="size-6" /> },
-  { title: "Collect and review data", desc: "Multi-stage review, consensus scoring, and adjudication keep quality high.", icon: <ScanSearch className="size-6" /> },
+  { title: "Match with verified experts", desc: "We match your project with approved trainers in the right field and language.", icon: <UserCheck className="size-6" /> },
+  { title: "Collect and review data", desc: "Several people per task if you want it, human review of every answer, and a second look when reviewers disagree.", icon: <ScanSearch className="size-6" /> },
   { title: "Export production-ready results", desc: "Download or stream client-ready datasets through the API.", icon: <PackageCheck className="size-6" /> },
 ];
 
@@ -193,9 +193,9 @@ const TRAINER_BENEFITS = [
   "Flexible projects you choose, on your schedule",
   "Transparent pay shown before you start any task",
   "Work matched to your background — specialist field or general skills",
-  "Quality bonuses for consistently strong submissions",
+  "Invite a friend with your own link",
   "Clear, actionable feedback from senior reviewers",
-  "Reliable, on-time payments with full history",
+  "Full history of what you earned and what was paid",
 ];
 
 

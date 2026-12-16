@@ -1,7 +1,10 @@
+import type { Prisma } from "@prisma/client";
+
 import { prisma } from "@/lib/db/prisma";
 import { krippendorffAlpha, type Rating } from "@/lib/analytics/agreement";
 import { recomputeQualityScore } from "@/server/services/quality";
-import { postEarningApproved, postEarningReversed } from "@/server/services/ledger";
+import { recordAcceptance, reverseAcceptance } from "@/server/services/delivery";
+import { settleTask, taskDue } from "@/server/services/task-state";
 
 export class AdjudicationError extends Error {}
 
@@ -9,13 +12,13 @@ export class AdjudicationError extends Error {}
  * Opens an adjudication when reviewers disagree or a reviewer escalates.
  * Idempotent — a submission already queued isn't queued twice.
  */
-export async function openAdjudication(params: { submissionId: string; reason: string }) {
-  const existing = await prisma.adjudication.findUnique({
+export async function openAdjudication(params: { submissionId: string; reason: string }, db: Prisma.TransactionClient = prisma) {
+  const existing = await db.adjudication.findUnique({
     where: { submissionId: params.submissionId },
   });
   if (existing) return existing;
 
-  return prisma.adjudication.create({
+  return db.adjudication.create({
     data: { submissionId: params.submissionId, reason: params.reason, status: "PENDING" },
   });
 }
@@ -128,80 +131,17 @@ export async function resolveAdjudication(params: {
       },
     });
 
-    await tx.task.update({
-      where: { id: submission.taskId },
-      data: {
-        status:
-          params.decision === "APPROVED"
-            ? "APPROVED"
-            : params.decision === "REJECTED"
-              ? "REJECTED"
-              : "REVISION_REQUESTED",
-      },
-    });
-
-    // Overturned rejection — the trainer was owed this.
-    if (nowApproved && !previouslyApproved) {
-      const pay = submission.task.project.payPerTaskCents ?? 0;
-      const earning = await tx.earning.create({
-        data: {
-          userId: submission.submittedById,
-          projectId: submission.task.projectId,
-          taskCount: 1,
-          baseCents: pay,
-          status: "APPROVED",
-        },
+    if (nowApproved && !previouslyApproved) await recordAcceptance(tx, submission, params.adjudicatorId);
+    // Overturned approval: reversed rather than deleted, so the correction
+    // stays visible instead of money silently vanishing from their wallet.
+    if (!nowApproved && previouslyApproved) await reverseAcceptance(tx, submission, params.adjudicatorId);
+    if (params.decision === "REVISION_REQUESTED") {
+      await tx.taskAssignment.updateMany({
+        where: { taskId: submission.taskId, userId: submission.submittedById },
+        data: { completedAt: null, dueAt: taskDue() },
       });
-      if (pay > 0) {
-        await postEarningApproved(tx, {
-          earningId: earning.id,
-          userId: submission.submittedById,
-          amountCents: pay,
-          actorId: params.adjudicatorId,
-          description: "Earning approved on adjudication (rejection overturned)",
-        });
-      }
     }
-
-    // Overturned approval — reverse rather than delete, so the correction
-    // stays visible in the trainer's history instead of money silently
-    // vanishing from their wallet.
-    if (!nowApproved && previouslyApproved) {
-      const earning = await tx.earning.findFirst({
-        where: {
-          userId: submission.submittedById,
-          projectId: submission.task.projectId,
-          status: { in: ["APPROVED", "PENDING_REVIEW"] },
-          payoutRequestId: null,
-        },
-        orderBy: { createdAt: "desc" },
-      });
-      if (earning) {
-        await tx.earning.update({ where: { id: earning.id }, data: { status: "REVERSED" } });
-        // Reverse the ledger only if the approval was ever booked — a
-        // pending-review earning never reached the journal, so reversing
-        // it there would fabricate a correction for money never recorded.
-        const approvedPosting = await tx.ledgerTransaction.findUnique({
-          where: {
-            sourceType_sourceId_kind: {
-              sourceType: "Earning",
-              sourceId: earning.id,
-              kind: "earning.approved",
-            },
-          },
-        });
-        if (approvedPosting) {
-          const amount = earning.baseCents + earning.bonusCents + earning.adjustmentCents;
-          await postEarningReversed(tx, {
-            earningId: earning.id,
-            userId: submission.submittedById,
-            amountCents: amount,
-            actorId: params.adjudicatorId,
-            description: "Earning reversed on adjudication (approval overturned)",
-          });
-        }
-      }
-    }
+    await settleTask(tx, submission.taskId);
 
     await tx.notification.create({
       data: {

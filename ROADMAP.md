@@ -167,7 +167,7 @@ provisioning, by design — see `SECURITY.md`.
 limiting with optional shared Upstash counters, and private object storage for
 manual identity verification. Provider configuration still requires validation.
 
-**Not built:** durable export/webhook workers and retries, SAML/SCIM, and
+**Not built:** a durable export worker, SAML/SCIM, and
 additional payment integrations beyond the Stripe Connect and M-Pesa paths.
 
 ## Cross-cutting, not yet done

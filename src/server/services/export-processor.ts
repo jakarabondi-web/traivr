@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import { later } from "@/lib/later";
 import { dispatchWebhookEvent } from "@/server/services/webhooks";
 
 /**
@@ -100,13 +101,13 @@ export async function processExport(exportId: string): Promise<void> {
       data: { status: "READY", content, fileUrl, completedAt: new Date(), error: null },
     });
 
-    void dispatchWebhookEvent(row.dataset.organizationId, "export.ready", {
+    later(() => dispatchWebhookEvent(row.dataset.organizationId, "export.ready", {
       export_id: row.id,
       dataset_id: row.dataset.id,
       dataset_name: row.dataset.name,
       format: row.format,
       file_url: fileUrl,
-    });
+    }));
   } catch (err) {
     await prisma.export.update({
       where: { id: exportId },

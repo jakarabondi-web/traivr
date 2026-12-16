@@ -9,6 +9,7 @@ process.env.AUTH_SECRET ??= "test-only-secret-do-not-use-in-real-deployment";
 
 const payoutRequestFindUnique = vi.fn();
 const payoutRequestUpdate = vi.fn();
+let claimed = 1;
 const earningUpdateMany = vi.fn();
 const notificationCreate = vi.fn();
 const auditLogCreate = vi.fn();
@@ -20,6 +21,7 @@ vi.mock("@/lib/db/prisma", () => ({
     payoutRequest: {
       findUnique: (...a: unknown[]) => payoutRequestFindUnique(...a),
       update: (...a: unknown[]) => payoutRequestUpdate(...a),
+      updateMany: () => Promise.resolve({ count: claimed }),
     },
     earning: { updateMany: (...a: unknown[]) => earningUpdateMany(...a) },
     notification: { create: (...a: unknown[]) => notificationCreate(...a) },
@@ -43,6 +45,16 @@ beforeEach(() => {
   auditLogCreate.mockReset().mockResolvedValue({});
   transaction.mockReset().mockResolvedValue([]);
   send.mockReset().mockResolvedValue({ ok: true, mocked: true, providerReference: "mock_ref" });
+});
+
+describe("processPayoutRequest, two clicks at once", () => {
+  it("sends the money only for the click that claimed it", async () => {
+    claimed = 0;
+    payoutRequestFindUnique.mockResolvedValue({ id: "req-9", status: "REQUESTED", provider: "MPESA", amountCents: 5000, userId: "user-1", paymentAccount: { mpesaPhoneNumber: "254712345678", externalId: null } });
+    await expect(processPayoutRequest({ payoutRequestId: "req-9", actorId: "admin-1" })).rejects.toThrow("already handling");
+    expect(send).not.toHaveBeenCalled();
+    claimed = 1;
+  });
 });
 
 describe("processPayoutRequest — M-Pesa destination decryption", () => {

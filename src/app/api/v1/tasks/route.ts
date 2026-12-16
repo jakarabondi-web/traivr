@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { serializeTask } from "@/lib/api/serializers";
 import { MAX_IMPORT_ROWS } from "@/lib/tasks/import-parser";
-import { commitImport, ImportError } from "@/server/services/task-import";
+import { commitImport, ImportError, previewImport } from "@/server/services/task-import";
 import {
   apiError,
   apiOk,
@@ -55,6 +55,8 @@ export async function GET(request: Request) {
 
 const ingestSchema = z.object({
   project_id: z.string().uuid(),
+  /** Check the batch without saving it. Always on for a test key. */
+  dry_run: z.boolean().default(false),
   tasks: z
     .array(z.record(z.string(), z.unknown()))
     .min(1, "Send at least one task.")
@@ -89,6 +91,18 @@ export async function POST(request: Request) {
   const jsonl = parsed.data.tasks.map((t) => JSON.stringify(t)).join("\n");
 
   try {
+    if (ctx.test || parsed.data.dry_run) {
+      const check = await previewImport({ projectId: project.id, content: jsonl, format: "jsonl" });
+      return apiOk({
+        data: {
+          dry_run: true,
+          would_create: check.validRows,
+          would_create_gold: check.goldRows,
+          would_skip_duplicates: check.alreadyImported.length,
+          rejected: check.errors.map((e) => ({ index: e.line - 1, message: e.message })),
+        },
+      });
+    }
     const result = await commitImport({
       projectId: project.id,
       content: jsonl,

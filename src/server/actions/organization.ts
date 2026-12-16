@@ -1,10 +1,13 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { prisma } from "@/lib/db/prisma";
 import { auth } from "@/lib/auth";
+import { later } from "@/lib/later";
+import { alertStaff } from "@/server/services/staff-mail";
 
 export type ActionState = { status: "idle" | "error"; message?: string };
 
@@ -90,6 +93,9 @@ export async function createOrganization(_prev: ActionState, formData: FormData)
       metadata: { name: d.name },
     },
   });
+  const contact = session.user.email!;
+  later(() => alertStaff(`New company to approve: ${d.name}`, `${d.contactName} (${contact}) set up ${d.name}. They said: ${d.useCase}`, "/admin/clients"));
 
+  revalidatePath("/client", "layout");
   redirect("/client/dashboard");
 }

@@ -62,8 +62,8 @@ export async function requestPayout(params: {
     where: { id: params.paymentAccountId, userId: params.userId },
   });
   if (!account) throw new WalletError("Payment method not found.");
-  if (account.provider !== "STRIPE_CONNECT" && account.provider !== "MPESA") {
-    throw new WalletError("This payment method does not support payouts yet.");
+  if (account.provider === "STRIPE_CONNECT" && !account.verifiedAt) {
+    throw new WalletError("Finish setting up your bank details with Stripe first.");
   }
 
   return prisma.$transaction(async (tx) => {
@@ -88,7 +88,7 @@ export async function requestPayout(params: {
       data: {
         userId: params.userId,
         paymentAccountId: account.id,
-        provider: account.provider === "MPESA" ? "MPESA" : "STRIPE_CONNECT",
+        provider: account.provider,
         amountCents,
       },
     });

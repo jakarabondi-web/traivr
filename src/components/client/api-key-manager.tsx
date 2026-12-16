@@ -107,11 +107,11 @@ export function ApiKeyManager({ keys, canManage }: { keys: KeyRow[]; canManage: 
             <select
               id="key-env"
               name="environment"
-              defaultValue="live"
+              defaultValue="test"
               className="mt-1.5 h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
             >
+              <option value="test">Test: checks calls, saves nothing</option>
               <option value="live">Live</option>
-              <option value="test">Test</option>
             </select>
           </div>
           <div>

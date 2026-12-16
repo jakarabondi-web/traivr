@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { serializeProject } from "@/lib/api/serializers";
 import { parseCustomSchema } from "@/lib/tasks/custom-schema";
+import { launchStatus } from "@/server/services/org-approval";
 import {
   apiError,
   apiOk,
@@ -59,6 +60,9 @@ const patchSchema = z.object({
   quality_threshold: z.number().min(0.5).max(1).optional(),
   gold_task_rate: z.number().min(0).max(0.3).optional(),
   consensus_overlap: z.number().int().min(1).max(9).optional(),
+  pay_per_task_cents: z.number().int().min(25).max(100_000).optional(),
+  budget_cents: z.number().int().min(1000).max(100_000_000).optional(),
+  trainers_needed: z.number().int().min(1).max(500).optional(),
 });
 
 /** PATCH /api/v1/projects/:id — update a project. Requires the write scope. */
@@ -81,12 +85,22 @@ export async function PATCH(request: Request, { params }: Params) {
   }
 
   const d = parsed.data;
+  if (ctx.test) return apiOk({ data: { dry_run: true, valid: true, id: existing.id } });
+  if (d.status === "ACTIVE" && !(existing.payPerTaskCents ?? d.pay_per_task_cents)) {
+    return apiError(422, "pay_missing", "Set pay_per_task_cents before opening the project.");
+  }
+  // Opens at once for an approved company, otherwise waits for our approval.
+  const status = d.status === "ACTIVE" ? await launchStatus(ctx.organizationId) : d.status;
   const project = await prisma.project.update({
     where: { id },
     data: {
       ...(d.name !== undefined ? { name: d.name } : {}),
       ...(d.description !== undefined ? { description: d.description } : {}),
-      ...(d.status !== undefined ? { status: d.status } : {}),
+      ...(status !== undefined ? { status } : {}),
+      ...(status === "ACTIVE" && !existing.startDate ? { startDate: new Date() } : {}),
+      ...(d.pay_per_task_cents !== undefined ? { payPerTaskCents: d.pay_per_task_cents } : {}),
+      ...(d.budget_cents !== undefined ? { budgetCents: d.budget_cents } : {}),
+      ...(d.trainers_needed !== undefined ? { positionsAvailable: d.trainers_needed } : {}),
       ...(d.quality_threshold !== undefined ? { qualityThreshold: d.quality_threshold } : {}),
       ...(d.gold_task_rate !== undefined ? { goldTaskRate: d.gold_task_rate } : {}),
       ...(d.consensus_overlap !== undefined ? { consensusOverlap: d.consensus_overlap } : {}),

@@ -1,5 +1,7 @@
 # API
 
+> The public guide is at `/docs/api`, with a machine-readable copy at `/openapi.json`. Both come from `src/lib/api/reference.ts`, so change that file first. Test keys (`tra_test_`) check a call and save nothing. Failed webhooks are retried for about three days.
+
 ## Two ways in
 
 First-party UI (marketing forms, auth, registration, every portal screen)
@@ -16,7 +18,7 @@ API below. It is authenticated by API key, never by session cookie.
 Authorization: Bearer tra_live_9f3a1c2b_<secret>
 ```
 
-Keys are issued from **Client portal → API & webhooks**, by an organization
+Keys are issued from **Client portal → Connect**, by an organization
 admin. Details that matter:
 
 - The key is displayed **once**, at creation. Only a SHA-256 digest is

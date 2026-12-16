@@ -66,6 +66,8 @@ const createSchema = z
       "POLICY_CLASSIFICATION",
       "HALLUCINATION_DETECTION",
       "CODE_REVIEW",
+      "CODE_OUTPUT_EVALUATION",
+      "MULTI_TURN_EVALUATION",
       "CUSTOM",
     ]),
     /**
@@ -74,11 +76,16 @@ const createSchema = z
      * the field contract.
      */
     custom_schema: customTaskSchema.optional(),
+    /** What trainers read above every task. */
+    instructions: z.string().min(20).max(8000).optional(),
     languages: z.array(z.string().min(2).max(20)).max(30).optional(),
     quality_threshold: z.number().min(0.5).max(1).optional(),
     gold_task_rate: z.number().min(0).max(0.3).optional(),
     consensus_overlap: z.number().int().min(1).max(9).optional(),
-    pay_per_task_cents: z.number().int().min(0).max(100_000).optional(),
+    pay_per_task_cents: z.number().int().min(25).max(100_000).optional(),
+    budget_cents: z.number().int().min(1000).max(100_000_000).optional(),
+    /** How many trainers may work on it. */
+    trainers_needed: z.number().int().min(1).max(500).optional(),
   })
   .superRefine((d, ctx) => {
     if (d.task_type === "CUSTOM" && !d.custom_schema) {
@@ -113,6 +120,9 @@ export async function POST(request: Request) {
   }
 
   const d = parsed.data;
+  if (ctx.test) {
+    return apiOk({ data: { dry_run: true, valid: true, name: d.name, task_type: d.task_type } });
+  }
   // organizationId comes from the key, never from the body — see api-auth.ts.
   const project = await prisma.project.create({
     data: {
@@ -126,18 +136,21 @@ export async function POST(request: Request) {
       goldTaskRate: d.gold_task_rate ?? 0.07,
       consensusOverlap: d.consensus_overlap ?? 1,
       payPerTaskCents: d.pay_per_task_cents ?? null,
-      // API-created projects start as DRAFT: staffing and pricing are agreed
-      // with an operations manager before a project can recruit.
+      budgetCents: d.budget_cents ?? null,
+      positionsAvailable: d.trainers_needed ?? 10,
+      // Starts as DRAFT so tasks can be loaded first. PATCH status to ACTIVE to open it.
       status: "DRAFT",
       // The custom shape lives on a TaskTemplate row — the import pipeline
       // and trainer workspace both read it from there.
       ...(d.custom_schema
         ? {
             taskTemplates: {
-              create: { name: `${d.name} — task schema`, taskType: "CUSTOM", schema: d.custom_schema },
+              create: { name: `${d.name} — task schema`, taskType: "CUSTOM", schema: d.custom_schema, instructions: d.instructions ?? d.custom_schema.instructions },
             },
           }
-        : {}),
+        : d.instructions
+          ? { taskTemplates: { create: { name: `${d.name}: instructions`, taskType: d.task_type, schema: { type: d.task_type }, instructions: d.instructions } } }
+          : {}),
     },
   });
 

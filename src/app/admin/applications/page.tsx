@@ -72,6 +72,19 @@ function IdentityEvidence({ readiness }: { readiness: ApplicantReadiness }) {
   );
 }
 
+/** Languages, their own link, and how they found us. */
+function ApplicantFacts({ user, inviter }: { inviter: { firstName: string; lastName: string } | null; user: { signupSource: string | null; trainerProfile: { profileUrl: string | null; languages: { language: { name: string } }[] } | null } }) {
+  const p = user.trainerProfile;
+  const from = inviter ? `Invited by ${inviter.firstName} ${inviter.lastName}` : user.signupSource ? `From ${user.signupSource}` : null;
+  return (
+    <div className="mt-1 max-w-sm space-y-0.5 text-xs text-muted-foreground">
+      {p?.languages.length ? <p>{p.languages.map((l) => l.language.name).join(", ")}</p> : null}
+      {p?.profileUrl ? <p><a href={p.profileUrl} target="_blank" rel="noopener noreferrer nofollow" className="text-primary underline">Their profile or CV</a></p> : null}
+      {from ? <p>{from}</p> : null}
+    </div>
+  );
+}
+
 export default async function ApplicationsPage() {
   const session = await auth();
   if (!session?.user) redirect("/login");
@@ -80,7 +93,7 @@ export default async function ApplicationsPage() {
   const [pendingApps, decided, counts] = await Promise.all([
     prisma.application.findMany({
       where: { status: { in: ["SUBMITTED", "UNDER_REVIEW", "ADDITIONAL_INFO_REQUIRED"] } },
-      include: { user: { include: { trainerProfile: true } } },
+      include: { user: { include: { trainerProfile: { include: { languages: { include: { language: true } } } } } } },
       orderBy: { submittedAt: "asc" },
     }),
     prisma.application.findMany({
@@ -100,7 +113,9 @@ export default async function ApplicationsPage() {
       pendingApps.map(async (a) => [a.userId, await getApplicantReadiness(a.userId, a.domain)] as const)
     )
   );
-  const pending = pendingApps.map((a) => ({ ...a, readiness: readinessByUserId.get(a.userId)! }));
+  const inviterIds = pendingApps.map((a) => a.user.referredById).filter((id): id is string => id !== null);
+  const inviters = await prisma.user.findMany({ where: { id: { in: inviterIds } }, select: { id: true, firstName: true, lastName: true } });
+  const pending = pendingApps.map((a) => ({ ...a, inviter: inviters.find((i) => i.id === a.user.referredById) ?? null, readiness: readinessByUserId.get(a.userId)! }));
 
   const countFor = (s: string) => counts.find((c) => c.status === s)?._count ?? 0;
 
@@ -145,6 +160,8 @@ export default async function ApplicationsPage() {
                   {a.user.trainerProfile?.headline ? (
                     <p className="mt-2 text-xs text-muted-foreground">{a.user.trainerProfile.headline}</p>
                   ) : null}
+
+                  <ApplicantFacts user={a.user} inviter={a.inviter} />
 
                   <dl className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
                     <div className="flex gap-1">
@@ -196,6 +213,7 @@ export default async function ApplicationsPage() {
                           {a.user.trainerProfile.headline}
                         </p>
                       ) : null}
+                      <ApplicantFacts user={a.user} inviter={a.inviter} />
                     </TableCell>
                     <TableCell className="text-sm">{a.domain ?? "—"}</TableCell>
                     <TableCell><AssessmentEvidence readiness={a.readiness} /></TableCell>

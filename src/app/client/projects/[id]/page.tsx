@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Clock, Users, Gauge, Upload } from "lucide-react";
 
 import { prisma } from "@/lib/db/prisma";
+import { mainAnswer } from "@/lib/tasks/builtin-schemas";
 import { requireTenant, requireProjectInTenant, TenantError } from "@/server/services/tenant";
 import { krippendorffAlpha, bandFor, type Rating } from "@/lib/analytics/agreement";
 import { PageHeader } from "@/components/shared/page-header";
@@ -14,6 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/badge-status";
 import { Progress } from "@/components/ui/progress";
+import { budgetUsed } from "@/server/services/assignment";
+import { BudgetForm } from "@/components/client/budget-form";
 import { ProjectStatusActions } from "@/components/client/project-status-actions";
 
 export const metadata: Metadata = { title: "Project" };
@@ -37,6 +40,7 @@ export default async function ClientProjectPage({ params }: { params: Promise<{ 
     include: {
       taskTemplates: true,
       qualifications: true,
+      organization: { select: { feePercent: true } },
       _count: { select: { tasks: true, assignments: true, applications: true } },
     },
   });
@@ -56,6 +60,7 @@ export default async function ClientProjectPage({ params }: { params: Promise<{ 
     }),
   ]);
 
+  const usedCents = await budgetUsed(project);
   const countFor = (s: string) => taskCounts.find((t) => t.status === s)?._count ?? 0;
   const approved = countFor("APPROVED");
   const rejected = countFor("REJECTED");
@@ -64,8 +69,8 @@ export default async function ClientProjectPage({ params }: { params: Promise<{ 
 
   const ratings: Rating[] = submissions
     .map((s) => {
-      const c = s.content as { preferred?: string } | null;
-      return c?.preferred ? { itemId: s.taskId, raterId: s.submittedById, value: c.preferred } : null;
+      const answer = mainAnswer(s.content);
+      return answer ? { itemId: s.taskId, raterId: s.submittedById, value: answer } : null;
     })
     .filter((r): r is Rating => r !== null);
   const alpha = krippendorffAlpha(ratings);
@@ -92,6 +97,12 @@ export default async function ClientProjectPage({ params }: { params: Promise<{ 
           </div>
         }
       />
+
+      {project.status === "PENDING_SETUP" ? (
+        <p className="rounded-lg border border-border bg-muted/40 p-4 text-sm">
+          <strong>Waiting for approval.</strong> We check every new company once. This project opens to trainers as soon as yours is approved, and we&apos;ll email you. You can add tasks now.
+        </p>
+      ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard label="Tasks accepted" value={String(approved)} icon={CheckCircle2} />
@@ -120,6 +131,16 @@ export default async function ClientProjectPage({ params }: { params: Promise<{ 
             <div><p className="text-xs text-muted-foreground">Rejected</p><p className="font-medium tabular-nums">{rejected}</p></div>
             <div><p className="text-xs text-muted-foreground">Escalated</p><p className="font-medium tabular-nums">{countFor("ESCALATED")}</p></div>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="flex flex-wrap items-end justify-between gap-4 pt-5 pb-5">
+          <div className="text-sm">
+            <p className="font-medium">{usd(usedCents)} used{project.budgetCents === null ? "" : ` of ${usd(project.budgetCents)}`}</p>
+            <p className="text-muted-foreground">New tasks stop going out when the budget is used up.</p>
+          </div>
+          <BudgetForm projectId={project.id} budgetCents={project.budgetCents} />
         </CardContent>
       </Card>
 

@@ -1,7 +1,10 @@
 import { prisma } from "@/lib/db/prisma";
 import { krippendorffAlpha, type Rating } from "@/lib/analytics/agreement";
 import { openAdjudication } from "@/server/services/adjudication";
-import { postEarningApproved } from "@/server/services/ledger";
+import { later } from "@/lib/later";
+import { recordAcceptance } from "@/server/services/delivery";
+import { settleTask, taskDue } from "@/server/services/task-state";
+import { notifyRevision } from "@/server/services/trainer-mail";
 import { recomputeQualityScore } from "@/server/services/quality";
 import { dispatchWebhookEvent } from "@/server/services/webhooks";
 
@@ -18,7 +21,6 @@ export async function getReviewQueue(reviewerId: string, limit = 25) {
     where: {
       reviews: { none: {} },
       submittedById: { not: reviewerId },
-      task: { status: { in: ["SUBMITTED", "UNDER_REVIEW"] } },
       // A submission auto-escalated to adjudication (e.g. a high-confidence
       // plagiarism match) is out of ordinary peer review entirely, not just
       // flagged within it — see checkSubmissionSimilarity. Otherwise it
@@ -104,15 +106,6 @@ export async function submitReview(params: {
   });
   if (alreadyReviewed) throw new ReviewError("You've already reviewed this submission.");
 
-  const nextTaskStatus =
-    params.decision === "APPROVED"
-      ? "APPROVED"
-      : params.decision === "REJECTED"
-        ? "REJECTED"
-        : params.decision === "ESCALATED"
-          ? "ESCALATED"
-          : "REVISION_REQUESTED";
-
   const notificationCopy = {
     APPROVED: { title: "Your submission was approved", body: params.feedback || "Nice work." },
     REVISION_REQUESTED: { title: "Revision requested", body: params.feedback },
@@ -123,7 +116,7 @@ export async function submitReview(params: {
     },
   }[params.decision];
 
-  await prisma.$transaction(async (tx) => {
+  const settled = await prisma.$transaction(async (tx) => {
     await tx.review.create({
       data: {
         submissionId: params.submissionId,
@@ -138,34 +131,16 @@ export async function submitReview(params: {
       },
     });
 
-    await tx.task.update({
-      where: { id: submission.taskId },
-      data: { status: nextTaskStatus },
-    });
-
-    // Approval is what creates payable work.
-    if (params.decision === "APPROVED") {
-      const pay = submission.task.project.payPerTaskCents ?? 0;
-      const earning = await tx.earning.create({
-        data: {
-          userId: submission.submittedById,
-          projectId: submission.task.projectId,
-          taskCount: 1,
-          baseCents: pay,
-          status: "APPROVED",
-        },
+    if (params.decision === "APPROVED") await recordAcceptance(tx, submission, params.reviewerId);
+    // Reopens the task for the same trainer, with the feedback above it.
+    if (params.decision === "REVISION_REQUESTED") {
+      await tx.taskAssignment.updateMany({
+        where: { taskId: submission.taskId, userId: submission.submittedById },
+        data: { completedAt: null, dueAt: taskDue() },
       });
-      // Money owed to a trainer enters the books the moment it exists.
-      if (pay > 0) {
-        await postEarningApproved(tx, {
-          earningId: earning.id,
-          userId: submission.submittedById,
-          amountCents: pay,
-          actorId: params.reviewerId,
-          description: `Task approved on ${submission.task.project.name}`,
-        });
-      }
     }
+    // Escalated work is held by its adjudication, so open that before settling.
+    if (params.decision === "ESCALATED") await openAdjudication({ submissionId: params.submissionId, reason: "escalated" }, tx);
 
     // A gold task the trainer got wrong is the strongest quality signal we
     // have — record it whichever way it went.
@@ -189,6 +164,7 @@ export async function submitReview(params: {
         link: `/trainer/tasks/${submission.taskId}`,
       },
     });
+    return settleTask(tx, submission.taskId);
   });
 
   // Every decision on real work — and every gold-task result, recorded
@@ -197,22 +173,19 @@ export async function submitReview(params: {
   // approval time.
   await recomputeQualityScore(submission.submittedById);
 
-  // Fire-and-forget: a slow or dead client endpoint must not hold up the
-  // reviewer's request. dispatchWebhookEvent never throws — every outcome,
-  // including delivery failure, is recorded in WebhookDelivery instead.
-  void dispatchWebhookEvent(submission.task.project.organizationId, "task.reviewed", {
+  const org = submission.task.project.organizationId;
+  const event = {
     task_id: submission.taskId,
     external_ref: submission.task.externalRef,
     submission_id: submission.id,
-    decision: params.decision,
     project_id: submission.task.projectId,
-  });
+  };
+  later(() => dispatchWebhookEvent(org, "task.reviewed", { ...event, decision: params.decision }));
+  if (settled.completed && !submission.task.isGold) later(() => dispatchWebhookEvent(org, "task.completed", event));
+  if (params.decision === "REVISION_REQUESTED") later(() => notifyRevision(submission.submittedById, submission.taskId, params.feedback));
 
-  // Escalation goes straight to a lead reviewer. Disagreement between
-  // reviewers is detected here too, so a conflict never sits unnoticed.
-  if (params.decision === "ESCALATED") {
-    await openAdjudication({ submissionId: params.submissionId, reason: "escalated" });
-  } else {
+  // Disagreement between reviewers is detected here, so a conflict never sits unnoticed.
+  if (params.decision !== "ESCALATED") {
     const all = await prisma.review.findMany({
       where: { submissionId: params.submissionId },
       select: { decision: true },
@@ -222,10 +195,11 @@ export async function submitReview(params: {
         submissionId: params.submissionId,
         reason: "consensus_disagreement",
       });
+      await prisma.$transaction((tx) => settleTask(tx, submission.taskId));
     }
   }
 
-  return { taskStatus: nextTaskStatus };
+  return { taskStatus: settled.status };
 }
 
 /** Reviewer's own calibration stats, for the reviewer dashboard. */

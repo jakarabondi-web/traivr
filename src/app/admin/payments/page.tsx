@@ -7,7 +7,7 @@ import { prisma } from "@/lib/db/prisma";
 import { simulationsAllowed } from "@/lib/simulation";
 import { can } from "@/lib/permissions/can";
 import { listPayoutProviders } from "@/lib/payments";
-import { decryptFieldOrLegacy } from "@/lib/security/field-encryption";
+import { payoutMethodLabel } from "@/lib/payments/method-label";
 import { PageHeader } from "@/components/shared/page-header";
 import { KpiCard } from "@/components/shared/kpi-card";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -30,7 +30,7 @@ export default async function AdminPayoutsPage() {
 
   const [queue, recent, totals] = await Promise.all([
     prisma.payoutRequest.findMany({
-      where: { status: { in: ["REQUESTED", "APPROVED"] } },
+      where: { status: { in: ["REQUESTED", "APPROVED", "PROCESSING"] } },
       include: { user: true, paymentAccount: true },
       orderBy: { requestedAt: "asc" },
     }),
@@ -46,7 +46,8 @@ export default async function AdminPayoutsPage() {
   const sumFor = (status: string) => totals.find((t) => t.status === status)?._sum.amountCents ?? 0;
   const queuedCents = queue.reduce((s, r) => s + r.amountCents, 0);
 
-  const mockedProviders = listPayoutProviders().filter((p) => p.isMocked());
+  const sendable = new Set<string>(listPayoutProviders().filter((p) => !p.manual && (!p.isMocked() || simulationsAllowed())).map((p) => p.key));
+  const mockedProviders = listPayoutProviders().filter((p) => !p.manual && p.isMocked());
 
   return (
     <div className="space-y-8">
@@ -70,7 +71,7 @@ export default async function AdminPayoutsPage() {
                   records a <code className="font-mono text-xs">mock_</code> reference. No real money moves.
                 </>
               ) : (
-                "Payouts through these can't be approved until the account is connected. Requests stay in the queue and nothing is marked paid."
+                "Pay these yourself, then choose Record payment and enter the reference from the receipt."
               )}
             </p>
           </div>
@@ -118,9 +119,7 @@ export default async function AdminPayoutsPage() {
                     </TableCell>
                     <TableCell>{r.requestedAt.toLocaleDateString()}</TableCell>
                     <TableCell>
-                      {r.provider === "MPESA"
-                        ? `M-Pesa · ${r.paymentAccount.mpesaPhoneNumber ? decryptFieldOrLegacy(r.paymentAccount.mpesaPhoneNumber) : "unknown number"}`
-                        : "Stripe transfer"}
+                      {payoutMethodLabel(r.paymentAccount)}
                     </TableCell>
                     <TableCell className="tabular-nums font-medium">{usd(r.amountCents)}</TableCell>
                     <TableCell>
@@ -129,6 +128,8 @@ export default async function AdminPayoutsPage() {
                     <TableCell className="text-right">
                       {canIssue ? (
                         <PayoutActions
+                          canSend={sendable.has(r.provider)}
+                          sending={r.status === "PROCESSING"}
                           payoutRequestId={r.id}
                           amountLabel={usd(r.amountCents)}
                           trainerName={`${r.user.firstName} ${r.user.lastName}`}

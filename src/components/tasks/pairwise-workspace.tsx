@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useState } from "react";
-import { AlertTriangle, Save, Send, SkipForward } from "lucide-react";
+import { AlertTriangle, Save, Send } from "lucide-react";
 
 import { submitTask, type ActionState } from "@/server/actions/tasks";
 import { Button } from "@/components/ui/button";
@@ -36,7 +36,7 @@ export function PairwiseWorkspace({
   taskId: string;
   payload: PairwisePayload;
   readOnly: boolean;
-  existing?: { preferred?: string; confidence?: number; justification?: string };
+  existing?: { preferred?: string; confidence?: number; justification?: string; scores?: Record<string, number> };
 }) {
   const [state, formAction, pending] = useActionState(submitTask, initialState);
 
@@ -111,7 +111,7 @@ export function PairwiseWorkspace({
       <div className="space-y-4 lg:col-span-2">
         <div className="rounded-xl border border-border bg-card p-5">
           <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Prompt</p>
-          <p className="mt-1.5 text-sm">{payload.prompt}</p>
+          <p className="mt-1.5 whitespace-pre-wrap text-sm">{payload.prompt}</p>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
@@ -132,7 +132,7 @@ export function PairwiseWorkspace({
                 <span className="text-[11px] font-semibold text-muted-foreground">Response {side}</span>
                 {preferred === side ? <Badge>Preferred</Badge> : null}
               </div>
-              <p className="mt-2 text-sm leading-relaxed">
+              <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">
                 {side === "A" ? payload.responseA : payload.responseB}
               </p>
             </button>
@@ -172,7 +172,8 @@ export function PairwiseWorkspace({
                         type="radio"
                         name={`score_${c.key}`}
                         value={n}
-                        defaultChecked={n === 3}
+                        defaultChecked={existing?.scores?.[c.key] === n}
+                        required={n === 1}
                         disabled={readOnly}
                         className="peer sr-only"
                       />
@@ -251,13 +252,10 @@ export function PairwiseWorkspace({
                 <Send className="size-4" />
                 {pending ? "Submitting…" : "Submit task"}
               </Button>
-              <Button type="button" variant="outline" className="w-full" disabled>
-                <SkipForward className="size-4" /> Skip task
-              </Button>
             </div>
           ) : (
             <p className="rounded-lg bg-muted p-3 text-xs text-muted-foreground">
-              This task has been submitted and is read-only.
+              You&apos;ve submitted this task.
             </p>
           )}
         </div>

@@ -1,33 +1,33 @@
-import Link from "next/link";
-import { Building2 } from "lucide-react";
-
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
 import { getTenant } from "@/server/services/tenant";
 import { ClientShell } from "@/components/client/client-shell";
-import { Button } from "@/components/ui/button";
+import { OrganizationSetupForm } from "@/components/client/organization-setup-form";
+import { LogoLockup } from "@/components/shared/logo-lockup";
+import { SignOutButton } from "@/components/shared/sign-out-button";
 
 export default async function ClientLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
   const tenant = await getTenant();
 
-  // Signed in with a client role but no organization yet — send them to
-  // onboarding rather than rendering an empty portal.
+  // No company yet. The form is shown here, not linked to: every client page,
+  // /client/onboarding included, sits inside this layout, so a link would
+  // only lead back to this same screen.
   if (!tenant) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-surface px-4 text-center">
-        <Building2 className="size-10 text-muted-foreground" />
-        <div className="space-y-1.5">
-          <h1 className="text-xl font-semibold">Set up your organization</h1>
-          <p className="max-w-sm text-sm text-muted-foreground">
-            Your account isn&apos;t linked to an organization yet. Create one to start running
-            projects.
-          </p>
+      <main className="min-h-screen bg-surface px-4 py-10">
+        <div className="mx-auto max-w-xl space-y-6">
+          <div className="flex items-center justify-between gap-4">
+            <LogoLockup className="h-12 w-auto" />
+            <SignOutButton />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-2xl font-semibold">Set up your company</h1>
+            <p className="text-sm text-muted-foreground">One form, about two minutes. Your projects, data and team live here, kept apart from every other company.</p>
+          </div>
+          <div className="rounded-xl border border-border bg-card p-6"><OrganizationSetupForm /></div>
         </div>
-        <Button asChild>
-          <Link href="/client/onboarding">Get started</Link>
-        </Button>
-      </div>
+      </main>
     );
   }
 

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { auth } from "@/lib/auth";
@@ -10,7 +11,9 @@ import { assertCan } from "@/lib/permissions/can";
 import { normalizeMpesaPhone } from "@/lib/payments/mpesa";
 import { encryptField } from "@/lib/security/field-encryption";
 import { requestPayout, WalletError } from "@/server/services/wallet";
-import { processPayoutRequest, rejectPayoutRequest, PayoutError } from "@/server/services/payouts";
+import { STRIPE_PAYOUT_COUNTRIES } from "@/lib/payments/stripe-api";
+import { startBankSetup } from "@/server/services/stripe-connect";
+import { processPayoutRequest, recordManualPayout, rejectPayoutRequest, PayoutError } from "@/server/services/payouts";
 
 export type ActionState = { status: "idle" | "success" | "error"; message?: string };
 
@@ -18,7 +21,8 @@ export type ActionState = { status: "idle" | "success" | "error"; message?: stri
 
 const addMethodSchema = z.discriminatedUnion("provider", [
   z.object({ provider: z.literal("MPESA"), phone: z.string().min(9) }),
-  z.object({ provider: z.literal("STRIPE_CONNECT"), accountId: z.string().min(3) }),
+  z.object({ provider: z.literal("STRIPE_CONNECT"), country: z.enum(STRIPE_PAYOUT_COUNTRIES.map(([c]) => c) as [string, ...string[]]) }),
+  z.object({ provider: z.enum(["PAYPAL", "WISE"]), email: z.string().trim().email().max(200) }),
 ]);
 
 export async function addPaymentMethod(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -38,7 +42,8 @@ export async function addPaymentMethod(_prev: ActionState, formData: FormData): 
   const parsed = addMethodSchema.safeParse({
     provider: formData.get("provider"),
     phone: formData.get("phone") ?? undefined,
-    accountId: formData.get("accountId") ?? undefined,
+    country: formData.get("country") ?? undefined,
+    email: formData.get("email") ?? undefined,
   });
   if (!parsed.success) return { status: "error", message: "Check the details and try again." };
 
@@ -50,9 +55,18 @@ export async function addPaymentMethod(_prev: ActionState, formData: FormData): 
     await prisma.paymentAccount.create({
       data: { userId: session.user.id, provider: "MPESA", mpesaPhoneNumber: encryptField(msisdn) },
     });
+  } else if (parsed.data.provider === "STRIPE_CONNECT") {
+    let url: string;
+    try {
+      url = await startBankSetup({ id: session.user.id, email: session.user.email ?? "" }, parsed.data.country);
+    } catch (err) {
+      console.error("[stripe-connect]", err instanceof Error ? err.message : err);
+      return { status: "error", message: "Bank set-up isn't available right now. Choose another way to be paid." };
+    }
+    redirect(url);
   } else {
     await prisma.paymentAccount.create({
-      data: { userId: session.user.id, provider: "STRIPE_CONNECT", externalId: parsed.data.accountId },
+      data: { userId: session.user.id, provider: parsed.data.provider, externalId: encryptField(parsed.data.email.toLowerCase()) },
     });
   }
 
@@ -137,4 +151,22 @@ export async function declinePayout(_prev: ActionState, formData: FormData): Pro
     if (err instanceof PayoutError) return { status: "error", message: err.message };
     throw err;
   }
+}
+
+/** Finance: the money was sent outside the site; keep the receipt's reference. */
+export async function recordPayout(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const session = await auth();
+  if (!session?.user) return { status: "error", message: "Not signed in." };
+  assertCan(session.user.roles, "payment.issue");
+
+  const reference = String(formData.get("reference") ?? "").trim().slice(0, 120);
+  if (reference.length < 4) return { status: "error", message: "Enter the reference from the receipt." };
+  try {
+    await recordManualPayout({ payoutRequestId: String(formData.get("payoutRequestId") ?? ""), actorId: session.user.id, reference });
+  } catch (err) {
+    if (err instanceof PayoutError) return { status: "error", message: err.message };
+    throw err;
+  }
+  revalidatePath("/admin/payments");
+  return { status: "success", message: "Payment recorded." };
 }

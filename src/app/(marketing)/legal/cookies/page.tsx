@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 const SECTIONS: LegalSection[] = [
   {
     id: "short", title: "The short version",
-    body: <p>{brand.name} uses cookies only to sign you in and keep your account safe. We don&apos;t use advertising, tracking or analytics cookies. That&apos;s why you don&apos;t see a cookie banner here: there is nothing optional to accept or refuse.</p>,
+    body: <p>{brand.name} uses cookies to sign you in, keep your account safe, and remember who invited you. We don&apos;t use advertising or analytics cookies, and we don&apos;t follow you to other sites.</p>,
   },
   {
     id: "cookies", title: "Cookies we use",
@@ -27,6 +27,7 @@ const SECTIONS: LegalSection[] = [
             ["authjs.session-token", "Keeps you signed in", "Up to 8 hours after you were last active"],
             ["authjs.csrf-token", "Stops other sites from submitting forms as you", "Until you close your browser"],
             ["authjs.callback-url", "Returns you to the page you wanted after signing in", "Until you close your browser"],
+            ["traivr_from", "Set only if you follow an invite or campaign link. Remembers that link, so the person who invited you gets the credit", "30 days"],
             ["Temporary sign-in cookies", "Protect sign-in with Google or your company's login", "A few minutes"],
           ]}
         />
@@ -60,5 +61,5 @@ const SECTIONS: LegalSection[] = [
 ];
 
 export default function CookiesPage() {
-  return <LegalDocument title="Cookie policy" summary="Only what's needed to sign you in. No advertising or tracking." sections={SECTIONS} />;
+  return <LegalDocument title="Cookie policy" summary="To sign you in and remember who invited you. No advertising or tracking across sites." sections={SECTIONS} />;
 }

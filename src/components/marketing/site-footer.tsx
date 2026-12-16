@@ -10,6 +10,7 @@ const COLUMNS: Array<{ title: string; links: Array<{ href: string; label: string
       { href: "/services", label: "Solutions" },
       { href: "/security", label: "Security" },
       { href: "/pricing", label: "Pricing" },
+      { href: "/docs/api", label: "API guide" },
       { href: "/resources", label: "Resources" },
     ],
   },

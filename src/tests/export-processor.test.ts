@@ -28,7 +28,7 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 
 vi.mock("@/server/services/webhooks", () => ({
-  dispatchWebhookEvent: (...a: unknown[]) => dispatchWebhookEvent(...a),
+  dispatchWebhookEvent: async (...a: unknown[]) => dispatchWebhookEvent(...a),
 }));
 
 const { processExport, isSupportedFormat, toJsonl, toCsv, csvCell } = await import(

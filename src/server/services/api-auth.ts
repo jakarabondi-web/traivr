@@ -25,6 +25,8 @@ export type ApiContext = {
   organizationId: string;
   organizationName: string;
   canWrite: boolean;
+  /** A tra_test_ key: checks everything and saves nothing. */
+  test: boolean;
 };
 
 export type ApiFailure = { response: NextResponse };
@@ -148,6 +150,7 @@ export async function authenticateApiRequest(
     organizationId: key.organizationId,
     organizationName: key.organization.name,
     canWrite,
+    test: key.prefix.startsWith("tra_test_"),
   };
 }
 

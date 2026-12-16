@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 
 import { submitApplication, type ActionState } from "@/server/actions/applications";
 import { countWords, MIN_BACKGROUND_WORDS } from "@/lib/utils/word-count";
+import { LANGUAGES } from "@/lib/constants/languages";
 import { COUNTRIES } from "@/lib/constants/countries";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,7 +43,7 @@ export const DOMAINS = [GENERAL_DOMAIN, ...SPECIALIST_DOMAINS] as const;
 export function ApplicationForm({
   defaults,
 }: {
-  defaults: { domain?: string; headline?: string; country?: string; hoursPerWeek?: number };
+  defaults: { domain?: string; headline?: string; country?: string; hoursPerWeek?: number; languages?: string[]; profileUrl?: string };
 }) {
   const [state, formAction, pending] = useActionState(submitApplication, initialState);
   const [headline, setHeadline] = useState(defaults.headline ?? "");
@@ -63,7 +64,14 @@ export function ApplicationForm({
   }
 
   return (
-    <form action={formAction} className="space-y-5 rounded-xl border border-border bg-card p-6">
+    <form
+      action={formAction}
+      onSubmit={(e) => {
+        // Sent by hand so an error doesn't clear what they've filled in.
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        startTransition(() => formAction(data));
+      }} className="space-y-5 rounded-xl border border-border bg-card p-6">
       <div className="space-y-1.5">
         <Label htmlFor="domain">What you&apos;d like to work on</Label>
         <select
@@ -143,6 +151,23 @@ export function ApplicationForm({
             defaultValue={defaults.hoursPerWeek ?? 10}
           />
         </div>
+      </div>
+
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium">Languages you read and write well</legend>
+        <div className="flex max-h-56 flex-wrap gap-2 overflow-y-auto rounded-md border border-input p-3">
+          {LANGUAGES.map(([code, name]) => (
+            <label key={code} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-full border border-input px-3 text-sm has-[:checked]:border-primary has-[:checked]:bg-accent">
+              <input type="checkbox" name="languages" value={code} defaultChecked={(defaults.languages?.length ? defaults.languages : ["en"]).includes(code)} className="size-4 accent-primary" />
+              {name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="profileUrl">LinkedIn, CV or portfolio link <span className="font-normal text-muted-foreground">(optional)</span></Label>
+        <Input id="profileUrl" name="profileUrl" type="url" placeholder="https://linkedin.com/in/you" defaultValue={defaults.profileUrl ?? ""} />
       </div>
 
       {state.status === "error" && state.message ? (

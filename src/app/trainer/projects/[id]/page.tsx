@@ -8,6 +8,7 @@ import { getTrainerGate } from "@/server/services/trainer-gate";
 import { checkProjectEligibility } from "@/server/services/work-location";
 import { PageHeader } from "@/components/shared/page-header";
 import { GateBlocked } from "@/components/trainer/gate-banner";
+import { NextTaskButton } from "@/components/trainer/next-task-button";
 import { ApplyButton } from "@/components/trainer/apply-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +34,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
     );
   }
 
-  const [project, existingApplication, eligibility] = await Promise.all([
+  const [project, existingApplication, eligibility, assignment] = await Promise.all([
     prisma.project.findUnique({
       where: { id },
       include: { organization: true, qualifications: true, rubrics: true, _count: { select: { assignments: true } } },
@@ -42,6 +43,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
       where: { projectId_userId: { projectId: id, userId: session.user.id } },
     }),
     checkProjectEligibility({ userId: session.user.id, projectId: id }),
+    prisma.projectAssignment.findUnique({ where: { projectId_userId: { projectId: id, userId: session.user.id } } }),
   ]);
 
   if (!project) notFound();
@@ -90,8 +92,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
             <CardHeader><CardTitle className="text-base">How you&apos;ll be paid</CardTitle></CardHeader>
             <CardContent className="space-y-2 pb-6 text-sm">
               <p>
-                <span className="font-medium">{usd(project.payPerTaskCents)}</span> per accepted task,
-                plus quality bonuses for consistently strong work.
+                <span className="font-medium">{usd(project.payPerTaskCents)}</span> per accepted task.
               </p>
               <p className="text-muted-foreground">
                 Earnings move to your wallet once a reviewer approves the task. You can request a
@@ -114,7 +115,9 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
             </CardContent>
           </Card>
 
-          {eligibility.eligible ? (
+          {assignment?.status === "ACTIVE" ? (
+            <NextTaskButton projectId={project.id} />
+          ) : eligibility.eligible ? (
             <ApplyButton projectId={project.id} alreadyApplied={Boolean(existingApplication)} />
           ) : (
             <div className="rounded-lg border border-warning/50 bg-warning/10 p-4 text-sm">

@@ -44,6 +44,7 @@ export type ReviewSubmission = {
   justification?: string;
   flags?: Record<string, boolean>;
   goldAnswer: string | null;
+  instructions?: string;
   /** Set when the justification closely matches another trainer's submission on this same task. */
   similarityFlag?: { severity: string; similarity: number | null } | null;
   /**
@@ -57,7 +58,7 @@ export type ReviewSubmission = {
   };
 };
 
-export function ReviewWorkspace({ submission }: { submission: ReviewSubmission }) {
+export function ReviewWorkspace({ submission, staff = false }: { submission: ReviewSubmission; /** Opened from the admin side, and returns there. */ staff?: boolean }) {
   const [state, formAction, pending] = useActionState(recordReview, initialState);
   const [decision, setDecision] = useState<string>("");
   const [feedback, setFeedback] = useState("");
@@ -74,6 +75,7 @@ export function ReviewWorkspace({ submission }: { submission: ReviewSubmission }
     <form action={formAction} className="grid gap-6 lg:grid-cols-3">
       <input type="hidden" name="submissionId" value={submission.id} />
       <input type="hidden" name="decision" value={decision} />
+      {staff ? <input type="hidden" name="from" value="admin" /> : null}
       <input type="hidden" name="confidence" value={confidence} />
       <input type="hidden" name="severity" value={categories.join(", ")} />
 
@@ -83,6 +85,13 @@ export function ReviewWorkspace({ submission }: { submission: ReviewSubmission }
           Blind review — the trainer&apos;s identity is withheld so your judgment isn&apos;t
           influenced by who did the work.
         </div>
+
+        {submission.instructions ? (
+          <details className="rounded-xl border border-border bg-surface p-4 text-sm">
+            <summary className="cursor-pointer font-medium">What the trainer was asked to do</summary>
+            <p className="mt-2 whitespace-pre-wrap text-muted-foreground">{submission.instructions}</p>
+          </details>
+        ) : null}
 
         {submission.similarityFlag ? (
           <div
@@ -187,7 +196,7 @@ export function ReviewWorkspace({ submission }: { submission: ReviewSubmission }
                 <div className="flex gap-1">
                   {[1, 2, 3, 4, 5].map((n) => (
                     <label key={n} className="cursor-pointer">
-                      <input type="radio" name={`score_${c.key}`} value={n} defaultChecked={n === 4} className="peer sr-only" />
+                      <input type="radio" name={`score_${c.key}`} value={n} required={n === 1} className="peer sr-only" />
                       <span className="flex size-7 items-center justify-center rounded-md border border-input text-xs peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground">
                         {n}
                       </span>

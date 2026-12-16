@@ -10,6 +10,7 @@ import { assertCan } from "@/lib/permissions/can";
 import { assertReadyForApplicationApproval, GateError } from "@/server/services/trainer-gate";
 import { sendEmail } from "@/lib/email/client";
 import { countWords, MIN_BACKGROUND_WORDS } from "@/lib/utils/word-count";
+import { LANGUAGE_CODES, languageName } from "@/lib/constants/languages";
 import { COUNTRIES } from "@/lib/constants/countries";
 import {
   applicationApprovedEmail,
@@ -20,6 +21,16 @@ import {
 } from "@/emails/application";
 
 export type ActionState = { status: "idle" | "success" | "error"; message?: string };
+
+async function saveLanguages(userId: string, codes: string[]) {
+  const trainer = await prisma.trainerProfile.findUniqueOrThrow({ where: { userId }, select: { id: true } });
+  await prisma.language.createMany({ data: codes.map((code) => ({ code, name: languageName(code) })), skipDuplicates: true });
+  const rows = await prisma.language.findMany({ where: { code: { in: codes } }, select: { id: true } });
+  await prisma.$transaction([
+    prisma.userLanguage.deleteMany({ where: { trainerId: trainer.id, languageId: { notIn: rows.map((r) => r.id) } } }),
+    prisma.userLanguage.createMany({ data: rows.map((l) => ({ trainerId: trainer.id, languageId: l.id, proficiency: "FLUENT" as const })), skipDuplicates: true }),
+  ]);
+}
 
 // --- Applicant: submit -----------------------------------------------------
 
@@ -35,6 +46,8 @@ const submitSchema = z.object({
   // only reach here by tampering with the request, not by using the form.
   country: z.enum(COUNTRIES, { message: "Choose your country from the list." }),
   hoursPerWeek: z.coerce.number().int().min(1).max(60),
+  languages: z.array(z.enum(LANGUAGE_CODES as [string, ...string[]])).min(1, "Choose at least one language you work in.").max(12),
+  profileUrl: z.union([z.literal(""), z.string().url("Enter the full web address, starting with https://").max(300).refine((u) => /^https?:\/\//.test(u), "Enter a web address.")]),
 });
 
 export async function submitApplication(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -46,12 +59,15 @@ export async function submitApplication(_prev: ActionState, formData: FormData):
     headline: formData.get("headline"),
     country: formData.get("country"),
     hoursPerWeek: formData.get("hoursPerWeek"),
+    languages: formData.getAll("languages"),
+    profileUrl: String(formData.get("profileUrl") ?? "").trim(),
   });
   if (!parsed.success) {
     return { status: "error", message: parsed.error.issues[0]?.message ?? "Check your details." };
   }
 
-  const { domain, headline, country, hoursPerWeek } = parsed.data;
+  const { domain, headline, country, hoursPerWeek, languages } = parsed.data;
+  const profileUrl = parsed.data.profileUrl || null;
 
   await prisma.$transaction([
     prisma.application.upsert({
@@ -71,9 +87,10 @@ export async function submitApplication(_prev: ActionState, formData: FormData):
         headline,
         country,
         availableHoursPerWeek: hoursPerWeek,
+        profileUrl,
         onboardingStep: 6,
       },
-      update: { headline, country, availableHoursPerWeek: hoursPerWeek, onboardingStep: 6 },
+      update: { headline, country, availableHoursPerWeek: hoursPerWeek, profileUrl, onboardingStep: 6 },
     }),
     prisma.notification.create({
       data: {
@@ -85,6 +102,8 @@ export async function submitApplication(_prev: ActionState, formData: FormData):
       },
     }),
   ]);
+
+  await saveLanguages(session.user.id, languages);
 
   const mail = applicationSubmittedEmail(session.user.name?.split(" ")[0] ?? "there");
   await sendEmail({ to: session.user.email!, ...mail });

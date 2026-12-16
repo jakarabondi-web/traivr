@@ -30,6 +30,10 @@ const TASK_TYPES: Array<{ value: string; label: string; hint: string }> = [
   { value: "HALLUCINATION_DETECTION", label: "Hallucination detection", hint: "Flag fabricated facts and citations." },
   { value: "CODE_REVIEW", label: "Code review", hint: "Review generated code for correctness." },
   { value: "MULTI_TURN_EVALUATION", label: "Multi-turn evaluation", hint: "Judge whole conversations, not single turns." },
+  { value: "RUBRIC_SCORING", label: "Rubric scoring", hint: "Score a response line by line against a rubric you send." },
+  { value: "CITATION_VERIFICATION", label: "Citation checking", hint: "Does the source exist, and does it support the claim?" },
+  { value: "POLICY_CLASSIFICATION", label: "Policy classification", hint: "Does this content follow a policy you send?" },
+  { value: "CODE_OUTPUT_EVALUATION", label: "Code output checking", hint: "Is this what the code should produce?" },
 ];
 
 const TEMPLATES = [
@@ -56,7 +60,7 @@ export function ProjectWizard() {
     name: "", description: "", domain: DOMAINS[0], taskType: "PAIRWISE_COMPARISON",
     instructions: "", languages: "en", payPerTaskCents: 180, positionsAvailable: 10,
     estimatedHoursPerWeek: 10, budgetCents: 500000, qualityThreshold: 0.85,
-    securityLevel: "standard", containsSensitiveContent: false,
+    consensusOverlap: 1, securityLevel: "standard", containsSensitiveContent: false,
   });
 
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) =>
@@ -230,9 +234,20 @@ export function ProjectWizard() {
                 <Input id="w-budget" type="number" min={1000} value={form.budgetCents}
                   onChange={(e) => set("budgetCents", Number(e.target.value))} />
                 <p className="text-xs text-muted-foreground">
-                  ≈ {Math.floor(form.budgetCents / Math.max(1, form.payPerTaskCents)).toLocaleString()} tasks at this rate.
+                  ≈ {Math.floor(form.budgetCents / Math.max(1, form.payPerTaskCents * form.consensusOverlap)).toLocaleString()} tasks at this rate.
                 </p>
               </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="w-people">People per task</Label>
+              <select id="w-people" value={form.consensusOverlap} onChange={(e) => set("consensusOverlap", Number(e.target.value))}
+                className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm">
+                <option value={1}>1 person</option>
+                <option value={2}>2 people</option>
+                <option value={3}>3 people</option>
+                <option value={5}>5 people</option>
+              </select>
+              <p className="text-xs text-muted-foreground">More than one lets you measure agreement. You pay for each accepted answer.</p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="w-qt">Acceptance threshold</Label>

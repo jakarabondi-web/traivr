@@ -54,11 +54,21 @@ beforeEach(() => {
     id: "proj-1",
     goldTaskRate: 0.05,
     consensusOverlap: 1,
+    status: "ACTIVE",
+    budgetCents: null,
+    payPerTaskCents: 100,
+    organization: { feePercent: null },
   });
   taskFindFirst.mockReset().mockResolvedValue({ id: "task-1", isGold: true });
   taskAssignmentCreate.mockReset().mockResolvedValue({});
   taskUpdate.mockReset().mockResolvedValue({});
-  transaction.mockReset().mockResolvedValue([]);
+  transaction.mockReset().mockImplementation((run: (tx: unknown) => unknown) =>
+    run({
+      $executeRaw: async () => 0,
+      task: { findFirst: taskFindFirst, findUniqueOrThrow: async () => ({ id: "task-1", status: "UNASSIGNED", isGold: true, assignments: [], submissions: [], project: { consensusOverlap: 1 } }), update: taskUpdate },
+      taskAssignment: { findMany: async () => [], findFirst: async () => null, create: taskAssignmentCreate },
+    })
+  );
 });
 
 afterEach(() => {

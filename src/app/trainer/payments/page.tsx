@@ -6,7 +6,9 @@ import { auth } from "@/lib/auth";
 import { requireApprovedTrainer } from "@/server/services/trainer-gate";
 import { prisma } from "@/lib/db/prisma";
 import { getWalletSummary, MIN_PAYOUT_CENTS } from "@/server/services/wallet";
-import { decryptFieldOrLegacy } from "@/lib/security/field-encryption";
+import { payoutMethodLabel } from "@/lib/payments/method-label";
+import { STRIPE_PAYOUT_COUNTRIES, stripeReady } from "@/lib/payments/stripe-api";
+import { checkBankSetup } from "@/server/services/stripe-connect";
 import { PageHeader } from "@/components/shared/page-header";
 import { KpiCard } from "@/components/shared/kpi-card";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -28,6 +30,8 @@ export default async function TrainerPaymentsPage() {
   await requireApprovedTrainer(session.user.id);
   const userId = session.user.id;
 
+  if (stripeReady()) await checkBankSetup(userId).catch((err) => console.error("[stripe-connect]", err instanceof Error ? err.message : err));
+
   const [wallet, accounts, requests] = await Promise.all([
     getWalletSummary(userId),
     prisma.paymentAccount.findMany({ where: { userId }, orderBy: { createdAt: "asc" } }),
@@ -39,19 +43,9 @@ export default async function TrainerPaymentsPage() {
     }),
   ]);
 
-  // Stored encrypted at rest (src/lib/security/field-encryption.ts) — decrypt
-  // once here rather than at each place it's displayed below.
-  const mpesaPhone = (encrypted: string | null) => (encrypted ? decryptFieldOrLegacy(encrypted) : null);
-
   const payoutMethods = accounts
-    .filter((a) => a.provider === "MPESA" || a.provider === "STRIPE_CONNECT")
-    .map((a) => ({
-      id: a.id,
-      label:
-        a.provider === "MPESA"
-          ? `M-Pesa · ${mpesaPhone(a.mpesaPhoneNumber) ?? "unknown number"}`
-          : `Stripe · ${a.externalId ?? "unknown account"}`,
-    }));
+    .filter((a) => a.provider !== "STRIPE_CONNECT" || a.verifiedAt)
+    .map((a) => ({ id: a.id, label: payoutMethodLabel(a) }));
 
   return (
     <div className="space-y-8">
@@ -72,7 +66,7 @@ export default async function TrainerPaymentsPage() {
           <CardHeader>
             <CardTitle className="text-base">Request a payout</CardTitle>
             <CardDescription>
-              Approved earnings are cashable immediately — most trainers withdraw weekly.
+              You can request approved earnings at any time. We check each request before sending it.
             </CardDescription>
           </CardHeader>
           <CardContent className="pb-6">
@@ -87,7 +81,7 @@ export default async function TrainerPaymentsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Payout methods</CardTitle>
-            <CardDescription>Add M-Pesa for mobile money, or Stripe for bank transfer.</CardDescription>
+            <CardDescription>Where we send your money.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-5 pb-6">
             {accounts.length > 0 ? (
@@ -96,15 +90,14 @@ export default async function TrainerPaymentsPage() {
                   <li key={a.id} className="flex items-center gap-3 py-2.5 text-sm">
                     <CreditCard className="size-4 text-muted-foreground" />
                     <span className="flex-1">
-                      {a.provider === "MPESA"
-                        ? `M-Pesa · ${mpesaPhone(a.mpesaPhoneNumber)}`
-                        : `${a.provider.replace(/_/g, " ")} · ${a.externalId ?? "—"}`}
+                      {payoutMethodLabel(a)}
+                      {a.provider === "STRIPE_CONNECT" && !a.verifiedAt ? <span className="text-muted-foreground"> · not finished</span> : null}
                     </span>
                   </li>
                 ))}
               </ul>
             ) : null}
-            <AddPaymentMethodForm />
+            <AddPaymentMethodForm countries={stripeReady() ? STRIPE_PAYOUT_COUNTRIES : []} />
           </CardContent>
         </Card>
       </div>
@@ -136,9 +129,7 @@ export default async function TrainerPaymentsPage() {
                   <TableRow key={r.id}>
                     <TableCell>{r.requestedAt.toLocaleDateString()}</TableCell>
                     <TableCell>
-                      {r.provider === "MPESA"
-                        ? `M-Pesa · ${mpesaPhone(r.paymentAccount.mpesaPhoneNumber)}`
-                        : "Stripe transfer"}
+                      {payoutMethodLabel(r.paymentAccount)}
                     </TableCell>
                     <TableCell className="tabular-nums">{usd(r.amountCents)}</TableCell>
                     <TableCell>

@@ -9,7 +9,7 @@ import { FeatureBento, type FeatureBentoItem } from "@/components/marketing/feat
 export const metadata: Metadata = {
   title: "For experts",
   description:
-    "Join Traivr as a verified AI trainer. Apply your domain expertise to RLHF, evaluations, and data creation work, paid per task with quality bonuses.",
+    "Join Traivr as a verified AI trainer. Apply your domain expertise to RLHF, evaluations, and data creation work, paid per task.",
 };
 
 const BENEFITS: FeatureBentoItem[] = [

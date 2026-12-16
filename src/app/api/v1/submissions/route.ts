@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import { annotatorId } from "@/server/services/delivery";
 import { serializeSubmission } from "@/lib/api/serializers";
 import {
   apiError,
@@ -13,6 +14,9 @@ import {
 
 /**
  * GET /api/v1/submissions?project_id=… — retrieve completed work.
+ *
+ * Poll with `reviewed_since`, not `since`: work can be accepted long after it
+ * was submitted, and `since` would step over it.
  *
  * `decision=APPROVED` is the filter most clients want: unreviewed work has
  * not passed quality control and should not be trained on.
@@ -34,19 +38,29 @@ export async function GET(request: Request) {
   const decision = enumFilter(url.searchParams.get("decision"), REVIEW_DECISIONS, "decision");
   if (isFailure(decision)) return decision.response;
 
-  let submittedAfter: Date | undefined;
-  if (since) {
-    const parsedDate = new Date(since);
-    if (Number.isNaN(parsedDate.getTime())) {
-      return apiError(400, "invalid_parameter", "since must be an ISO 8601 timestamp.");
-    }
-    submittedAfter = parsedDate;
+  const dates: Record<"since" | "reviewed_since", Date | undefined> = { since: undefined, reviewed_since: undefined };
+  for (const name of ["since", "reviewed_since"] as const) {
+    const raw = name === "since" ? since : url.searchParams.get(name);
+    if (!raw) continue;
+    const parsedDate = new Date(raw);
+    if (Number.isNaN(parsedDate.getTime())) return apiError(400, "invalid_parameter", `${name} must be an ISO 8601 timestamp.`);
+    dates[name] = parsedDate;
   }
+  const reviewedSince = dates.reviewed_since;
+  const includeGold = url.searchParams.get("include_gold") === "true";
 
   const where = {
-    task: { projectId: project.id },
-    ...(decision.value ? { reviews: { some: { decision: decision.value } } } : {}),
-    ...(submittedAfter ? { submittedAt: { gt: submittedAfter } } : {}),
+    task: { projectId: project.id, ...(includeGold ? {} : { isGold: false }) },
+    AND: [
+      // A lead reviewer's ruling decides, wherever there is one.
+      ...(decision.value
+        ? [{ OR: [{ adjudication: { status: "RESOLVED" as const, finalDecision: decision.value } }, { adjudication: null, reviews: { some: { decision: decision.value } } }] }]
+        : []),
+      ...(reviewedSince
+        ? [{ OR: [{ reviews: { some: { createdAt: { gt: reviewedSince } } } }, { adjudication: { adjudicatedAt: { gt: reviewedSince } } }] }]
+        : []),
+    ],
+    ...(dates.since ? { submittedAt: { gt: dates.since } } : {}),
   };
 
   const [rows, total] = await Promise.all([
@@ -54,6 +68,7 @@ export async function GET(request: Request) {
       where,
       include: {
         task: { select: { id: true, projectId: true, externalRef: true, isGold: true } },
+        adjudication: { select: { status: true, finalDecision: true, adjudicatedAt: true } },
         reviews: {
           select: {
             decision: true,
@@ -71,7 +86,7 @@ export async function GET(request: Request) {
   ]);
 
   return apiOk({
-    data: rows.map(serializeSubmission),
+    data: rows.map((row) => serializeSubmission(row, annotatorId(ctx.organizationId, row.submittedById))),
     pagination: { total, limit, offset, has_more: offset + rows.length < total },
   });
 }

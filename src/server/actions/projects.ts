@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
 import { assertCanAccessAssignments, GateError } from "@/server/services/trainer-gate";
+import { tryAutoMatch } from "@/server/services/assignment";
 import { checkProjectEligibility } from "@/server/services/work-location";
 
 export type ActionState = { status: "idle" | "success" | "error"; message?: string };
@@ -33,11 +34,12 @@ export async function applyToProject(_prev: ActionState, formData: FormData): Pr
   });
   if (existing) return { status: "error", message: "You've already applied to this project." };
 
-  await prisma.projectApplication.create({
+  const application = await prisma.projectApplication.create({
     data: { projectId, userId: session.user.id, status: "APPLIED" },
   });
+  const matched = await tryAutoMatch(application.id);
 
   revalidatePath(`/trainer/projects/${projectId}`);
   revalidatePath("/trainer/projects/mine");
-  return { status: "success", message: "Application submitted. We'll let you know if you're matched." };
+  return { status: "success", message: matched ? "You're in. Get your first task below." : "Application submitted. We'll email you if you're matched." };
 }

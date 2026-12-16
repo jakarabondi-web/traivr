@@ -31,7 +31,7 @@ export default async function ClientDashboardPage() {
       _count: true,
     }),
     prisma.invoice.aggregate({
-      where: { organizationId: orgId, status: { in: ["SENT", "PAID"] } },
+      where: { organizationId: orgId, status: { in: ["SENT", "OVERDUE", "PAID"] } },
       _sum: { amountCents: true },
     }),
     prisma.export.findMany({
@@ -47,6 +47,7 @@ export default async function ClientDashboardPage() {
     }),
   ]);
 
+  const doneBy = await prisma.task.groupBy({ by: ["projectId"], where: { status: "APPROVED", project: { organizationId: orgId } }, _count: true });
   const countFor = (s: string) => taskCounts.find((t) => t.status === s)?._count ?? 0;
   const approved = countFor("APPROVED");
   const rejected = countFor("REJECTED");
@@ -55,7 +56,8 @@ export default async function ClientDashboardPage() {
   const acceptanceRate = approved + rejected > 0 ? approved / (approved + rejected) : null;
 
   const active = projects.filter((p) => p.status === "ACTIVE");
-  const awaitingSetup = projects.filter((p) => p.status === "DRAFT" || p.status === "PENDING_SETUP");
+  const awaitingSetup = projects.filter((p) => p.status === "DRAFT");
+  const waiting = projects.some((p) => p.status === "PENDING_SETUP");
 
   return (
     <div className="space-y-8">
@@ -63,9 +65,12 @@ export default async function ClientDashboardPage() {
         title={tenant.organizationName}
         description="Delivery, quality, and spend across your projects."
         actions={
-          <Button variant="violet" asChild>
-            <Link href="/client/projects/new"><Plus className="size-4" /> Create project</Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" asChild><Link href="/client/api">Connect your systems</Link></Button>
+            <Button variant="violet" asChild>
+              <Link href="/client/projects/new"><Plus className="size-4" /> Create project</Link>
+            </Button>
+          </div>
         }
       />
 
@@ -80,6 +85,12 @@ export default async function ClientDashboardPage() {
           trend={acceptanceRate && acceptanceRate >= 0.9 ? "up" : "flat"}
         />
       </div>
+
+      {waiting ? (
+        <p className="rounded-lg border border-border bg-muted/40 p-4 text-sm">
+          <strong>We&apos;re checking your company.</strong> Your projects open to trainers once that&apos;s done. You can add tasks and connect your systems now.
+        </p>
+      ) : null}
 
       {awaitingSetup.length > 0 ? (
         <div className="flex items-start gap-3 rounded-lg border border-warning/40 bg-warning/10 p-4">
@@ -110,7 +121,8 @@ export default async function ClientDashboardPage() {
             ) : (
               <ul className="space-y-4">
                 {active.map((p) => {
-                  const pct = p._count.tasks > 0 ? Math.round((approved / p._count.tasks) * 100) : 0;
+                  const done = doneBy.find((d) => d.projectId === p.id)?._count ?? 0;
+                  const pct = p._count.tasks > 0 ? Math.round((done / p._count.tasks) * 100) : 0;
                   return (
                     <li key={p.id} className="space-y-1.5">
                       <div className="flex items-center justify-between gap-3 text-sm">

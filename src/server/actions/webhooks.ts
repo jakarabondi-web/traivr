@@ -6,7 +6,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { generateWebhookSecret } from "@/lib/api/keys";
 import { requireTenant, TenantError } from "@/server/services/tenant";
-import type { WebhookEvent } from "@/server/services/webhooks";
+import { isPrivateHost, retryDueWebhooks, sendTestWebhook, WEBHOOK_EVENTS, type WebhookEvent } from "@/server/services/webhooks";
 
 export type WebhookState = {
   status: "idle" | "success" | "error";
@@ -17,7 +17,7 @@ export type WebhookState = {
 
 /** Every event that actually fires today — see webhooks.ts and
  *  export-processor.ts for the dispatch sites. */
-const AVAILABLE_EVENTS: WebhookEvent[] = ["task.reviewed", "export.ready"];
+const AVAILABLE_EVENTS: WebhookEvent[] = WEBHOOK_EVENTS.filter((e) => e !== "test.ping");
 
 const MAX_ACTIVE_WEBHOOKS = 10;
 
@@ -49,6 +49,10 @@ export async function createWebhook(_prev: WebhookState, formData: FormData): Pr
 
   if (!parsed.data.url.startsWith("https://")) {
     return { status: "error", message: "Webhook URLs must use https://." };
+  }
+
+  if (isPrivateHost(new URL(parsed.data.url).hostname)) {
+    return { status: "error", message: "Use an address we can reach from the internet." };
   }
 
   const active = await prisma.webhook.count({ where: { organizationId: tenant.organizationId } });
@@ -122,4 +126,25 @@ export async function deleteWebhook(_prev: WebhookState, formData: FormData): Pr
 
   revalidatePath("/client/api");
   return { status: "success", message: "Webhook removed." };
+}
+
+/** Sends a sample event, and retries anything that was waiting. */
+export async function testWebhook(_prev: WebhookState, formData: FormData): Promise<WebhookState> {
+  let tenant;
+  try {
+    tenant = await requireTenant();
+  } catch (err) {
+    if (err instanceof TenantError) return { status: "error", message: err.message };
+    throw err;
+  }
+  if (!tenant.isOrgAdmin) return { status: "error", message: "Only organization admins can test webhooks." };
+
+  const webhook = await prisma.webhook.findFirst({ where: { id: String(formData.get("webhookId") ?? ""), organizationId: tenant.organizationId }, select: { id: true } });
+  if (!webhook) return { status: "error", message: "Webhook not found." };
+  const result = await sendTestWebhook(webhook.id);
+  if (result.success) await retryDueWebhooks(tenant.organizationId);
+  revalidatePath("/client/api");
+  return result.success
+    ? { status: "success", message: `It works. Your endpoint answered ${result.statusCode}.` }
+    : { status: "error", message: result.statusCode ? `Your endpoint answered ${result.statusCode}. It must answer with a 2xx code.` : "We couldn't reach your endpoint." };
 }
