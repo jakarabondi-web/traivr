@@ -205,3 +205,43 @@ export async function assertReadyForApplicationApproval(userId: string) {
       `done — use "Request info" or "Waitlist" instead if you need to respond now.`
   );
 }
+
+/**
+ * Same rule as getTrainerGate, for a whole list of trainers at once — the
+ * admin trainers list needs every row's stage to filter and sort, and one
+ * gate lookup per row would be three queries each.
+ */
+export async function getTrainerStages(userIds: string[]): Promise<Map<string, TrainerGateState["stage"]>> {
+  const out = new Map<string, TrainerGateState["stage"]>();
+  if (userIds.length === 0) return out;
+  const [applications, identities, passed] = await Promise.all([
+    prisma.application.findMany({ where: { userId: { in: userIds } }, select: { userId: true, status: true, reviewerMessage: true } }),
+    prisma.identityVerification.findMany({ where: { userId: { in: userIds } }, select: { userId: true, status: true, providerRef: true } }),
+    prisma.assessmentAttempt.findMany({
+      where: { userId: { in: userIds }, status: "PASSED", assessment: { stage: "QUALIFICATION" } },
+      select: { userId: true },
+      distinct: ["userId"],
+    }),
+  ]);
+  const app = new Map(applications.map((a) => [a.userId, a]));
+  const idv = new Map(identities.map((i) => [i.userId, i]));
+  const passedSet = new Set(passed.map((p) => p.userId));
+  const identityAvailable = !getIdentityProvider().isMocked() || simulationsAllowed() || isPrivateStorageAvailable();
+
+  for (const id of userIds) {
+    const application = app.get(id) ?? null;
+    const identity = idv.get(id);
+    const readinessComplete = application?.status === "APPROVED" ? await isReadinessComplete(id) : false;
+    out.set(
+      id,
+      evaluateTrainerGate({
+        application: application ? { status: application.status, reviewerMessage: application.reviewerMessage } : null,
+        identityStatus: identity && !isDisallowedSimulatedIdentity(identity.providerRef) ? identity.status : null,
+        hasPassedAssessment: passedSet.has(id),
+        readinessComplete,
+        identityAvailable,
+      }).stage,
+    );
+  }
+  return out;
+}

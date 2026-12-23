@@ -49,3 +49,28 @@ export async function sendOnboardingReminders(now = Date.now()): Promise<{ check
   }
   return { checked: people.length, sent };
 }
+
+export type ManualReminderResult = { userId: string; ok: boolean; reason?: string };
+
+/** A reminder an admin sends by hand. Once a day at most per person, and only for steps the trainer can act on. */
+export async function sendReminderNow(userId: string, actorId: string, now = Date.now()): Promise<ManualReminderResult> {
+  const p = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, firstName: true, status: true, deletedAt: true } });
+  if (!p || p.deletedAt || p.status !== "ACTIVE") return { userId, ok: false, reason: "Account isn't active" };
+  const gate = await getTrainerGate(userId);
+  const mail = reminderEmail(gate.stage, p.firstName);
+  if (!mail) return { userId, ok: false, reason: "Nothing for them to do at this step" };
+  const recent = await prisma.onboardingReminder.findFirst({ where: { userId, sentAt: { gt: new Date(now - DAY) } }, select: { id: true } });
+  if (recent) return { userId, ok: false, reason: "Already reminded in the last 24 hours" };
+  const step = await prisma.onboardingReminder.count({ where: { userId, stage: gate.stage } });
+  const claimed = await prisma.onboardingReminder.createMany({ data: [{ userId, stage: gate.stage, step }], skipDuplicates: true });
+  if (claimed.count === 0) return { userId, ok: false, reason: "Already being reminded" };
+  try {
+    await sendEmail({ to: p.email, ...mail });
+  } catch (err) {
+    await prisma.onboardingReminder.deleteMany({ where: { userId, stage: gate.stage, step } });
+    console.error("[reminders] manual", err instanceof Error ? err.message : err);
+    return { userId, ok: false, reason: "Email couldn't be sent" };
+  }
+  await prisma.auditLog.create({ data: { actorId, action: "trainer.reminder_sent", entityType: "User", entityId: userId, metadata: { stage: gate.stage } } });
+  return { userId, ok: true };
+}
