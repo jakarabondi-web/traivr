@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Building2 } from "lucide-react";
 
@@ -55,7 +56,7 @@ export default async function ClientsPage() {
             {waiting.map((o) => (
               <div key={o.id} className="flex flex-wrap items-center justify-between gap-4 py-4 text-sm">
                 <div className="min-w-0 flex-1 basis-72">
-                  <p className="font-medium">{o.name}</p>
+                  <Link href={`/admin/clients/${o.id}`} className="font-medium hover:underline">{o.name}</Link>
                   <p className="text-muted-foreground">{o.clientProfile?.contactName ?? "No contact name"}{o.website ? <> · <a className="underline" href={o.website} target="_blank" rel="noreferrer">website</a></> : null} · {o._count.projects} project{o._count.projects === 1 ? "" : "s"}</p>
                   {o.useCase ? <p className="mt-1 whitespace-pre-wrap">{o.useCase}</p> : null}
                 </div>
@@ -71,13 +72,13 @@ export default async function ClientsPage() {
             <Table>
               <TableHeader><TableRow>
                 <TableHead>Organization</TableHead><TableHead>Industry</TableHead><TableHead>Projects</TableHead>
-                <TableHead>Members</TableHead><TableHead>Status</TableHead><TableHead>Joined</TableHead>
+                <TableHead>Members</TableHead><TableHead>Status</TableHead><TableHead>Joined</TableHead><TableHead />
               </TableRow></TableHeader>
               <TableBody>
                 {orgs.map((o) => (
                   <TableRow key={o.id}>
                     <TableCell>
-                      <p className="font-medium">{o.name}</p>
+                      <Link href={`/admin/clients/${o.id}`} className="font-medium hover:underline">{o.name}</Link>
                       <p className="text-xs text-muted-foreground">{o.clientProfile?.contactName ?? "—"}{o.website ? <> · <a className="underline" href={o.website} target="_blank" rel="noreferrer">website</a></> : null}</p>
                       {canApprove && !waiting.includes(o) ? <div className="mt-2 w-fit"><CompanyApproval organizationId={o.id} status={o.status} feePercent={o.feePercent} /></div> : null}
                     </TableCell>
@@ -86,6 +87,7 @@ export default async function ClientsPage() {
                     <TableCell className="tabular-nums">{o._count.members}</TableCell>
                     <TableCell><StatusBadge status={o.status} /></TableCell>
                     <TableCell className="text-xs text-muted-foreground">{o.createdAt.toLocaleDateString()}</TableCell>
+                    <TableCell className="text-right"><Button size="sm" variant="outline" asChild><Link href={`/admin/clients/${o.id}`}>View</Link></Button></TableCell>
                   </TableRow>
                 ))}
               </TableBody>
