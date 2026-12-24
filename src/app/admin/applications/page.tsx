@@ -14,6 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "@/components/ui/badge-status";
 import { Badge } from "@/components/ui/badge";
+import { RUBRIC_MAX } from "@/lib/assessments/rubric";
 import { ApplicationReviewActions } from "@/components/admin/application-review";
 import { RemindTrainers } from "@/components/admin/remind-trainers";
 import { Button } from "@/components/ui/button";
@@ -43,6 +44,9 @@ function AssessmentEvidence({ readiness }: { readiness: ApplicantReadiness }) {
         {attempt.assessmentDomain}
         {scorePct != null ? ` — ${scorePct}%` : ` — ${attempt.status.replace(/_/g, " ").toLowerCase()}`}
       </Badge>
+      {attempt.writtenScore != null ? (
+        <p className="text-[11px] text-muted-foreground">Written answers: {Math.round(attempt.writtenScore * RUBRIC_MAX)} of {RUBRIC_MAX}</p>
+      ) : null}
       {attempt.status === "UNDER_REVIEW" ? (
         <p className="text-[11px] text-muted-foreground">Written answers need your grading</p>
       ) : scorePct != null && !passed ? (
@@ -108,7 +112,7 @@ const SORTS = [
   { key: "newest", label: "Newest first" },
   { key: "oldest", label: "Oldest first" },
   { key: "name", label: "Name A–Z" },
-  { key: "score", label: "Highest score" },
+  { key: "score", label: "Best written answers" },
 ] as const;
 
 export default async function ApplicationsPage({
@@ -180,7 +184,10 @@ export default async function ApplicationsPage({
     switch (sort) {
       case "oldest": return (a.submittedAt?.getTime() ?? 0) - (b.submittedAt?.getTime() ?? 0);
       case "name": return `${a.user.firstName} ${a.user.lastName}`.localeCompare(`${b.user.firstName} ${b.user.lastName}`);
-      case "score": return (b.readiness.latestAttempt?.score ?? -1) - (a.readiness.latestAttempt?.score ?? -1);
+      case "score": {
+        const of = (x: typeof a) => (x.readiness.latestAttempt?.writtenScore ?? -1) * 10 + (x.readiness.latestAttempt?.score ?? -1);
+        return of(b) - of(a);
+      }
       default: return (b.submittedAt?.getTime() ?? 0) - (a.submittedAt?.getTime() ?? 0);
     }
   });

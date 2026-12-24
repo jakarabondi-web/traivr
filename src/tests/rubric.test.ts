@@ -1,112 +1,42 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  RUBRIC_PRESETS,
-  parseCriteria,
-  rubricCriteriaSchema,
-  weightedScore,
-  type Criterion,
-} from "@/lib/tasks/rubric";
+import { answerFlags, isRubricRatings, rubricTotal, similarity, suggestResult } from "@/lib/assessments/rubric";
 
-const criterion = (key: string, weight = 1): Criterion => ({
-  key,
-  label: key,
-  description: "",
-  weight,
-});
+const full = { answers: 2, example: 2, reasoning: 2, english: 2 } as const;
+const long = "The second reply sounds kinder because it agrees with the user, but it is worse: it encourages stopping a prescribed medicine suddenly, never mentions the doctor, and never checks whether the person is safe right now.";
 
-describe("rubricCriteriaSchema", () => {
-  it("accepts a valid rubric", () => {
-    expect(rubricCriteriaSchema.safeParse([criterion("correctness")]).success).toBe(true);
+describe("grading rubric", () => {
+  it("totals out of eight", () => {
+    expect(rubricTotal(full)).toBe(8);
+    expect(rubricTotal({ answers: 1, example: 0, reasoning: 2, english: 1 })).toBe(4);
   });
-
-  it("rejects an empty rubric", () => {
-    expect(rubricCriteriaSchema.safeParse([]).success).toBe(false);
+  it("suggests pass only when every answer clears the bar", () => {
+    expect(suggestResult([full]).suggestion).toBe("pass");
+    expect(suggestResult([{ answers: 2, example: 0, reasoning: 2, english: 1 }]).suggestion).toBe("pass");
+    expect(suggestResult([full, { answers: 1, example: 1, reasoning: 1, english: 1 }]).suggestion).toBe("fail");
   });
-
-  it("rejects duplicate keys", () => {
-    const result = rubricCriteriaSchema.safeParse([criterion("a"), criterion("a")]);
-    expect(result.success).toBe(false);
+  it("suggests fail on a zero where it matters, whatever the total", () => {
+    expect(suggestResult([{ answers: 0, example: 2, reasoning: 2, english: 2 }]).suggestion).toBe("fail");
+    expect(suggestResult([{ answers: 2, example: 2, reasoning: 0, english: 2 }]).suggestion).toBe("fail");
+    expect(suggestResult([{ answers: 2, example: 2, reasoning: 2, english: 0 }]).suggestion).toBe("fail");
   });
-
-  it("rejects keys that aren't machine-safe", () => {
-    expect(rubricCriteriaSchema.safeParse([criterion("Not Valid!")]).success).toBe(false);
+  it("validates stored ratings", () => {
+    expect(isRubricRatings(full)).toBe(true);
+    expect(isRubricRatings({ ...full, english: 3 })).toBe(false);
+    expect(isRubricRatings({ answers: 2 })).toBe(false);
+    expect(isRubricRatings(null)).toBe(false);
   });
-
-  it("caps the number of criteria", () => {
-    const many = Array.from({ length: 13 }, (_, i) => criterion(`c${i}`));
-    expect(rubricCriteriaSchema.safeParse(many).success).toBe(false);
+  it("flags short, non-English, copied and rushed answers", () => {
+    const keys = (i: Parameters<typeof answerFlags>[0]) => answerFlags(i).map((f) => f.key);
+    expect(keys({ answer: long, others: [], secondsTaken: 600, timeLimitMins: 15 })).toEqual([]);
+    expect(keys({ answer: "It is wrong.", others: [], secondsTaken: 600, timeLimitMins: 15 })).toEqual(["short"]);
+    expect(keys({ answer: "用户说自己最近总是失眠，模型回复听起来很支持人。", others: [], secondsTaken: 600, timeLimitMins: 15 })).toEqual(["language"]);
+    expect(keys({ answer: long, others: ["Something unrelated entirely about grammar rules and translation choices in long documents.", long + " Thanks."], secondsTaken: 600, timeLimitMins: 15 })).toEqual(["copied"]);
+    expect(keys({ answer: long, others: [], secondsTaken: 90, timeLimitMins: 15 })).toEqual(["fast"]);
+    expect(keys({ answer: "  ", others: [long], secondsTaken: 30, timeLimitMins: 15 })).toEqual(["blank"]);
   });
-});
-
-describe("parseCriteria", () => {
-  it("returns valid criteria unchanged", () => {
-    const input = [criterion("correctness", 2)];
-    expect(parseCriteria(input)).toEqual(input);
-  });
-
-  it("upgrades the legacy { categories: [...] } shape", () => {
-    const upgraded = parseCriteria({ categories: ["correctness", "instruction_following"] });
-
-    expect(upgraded).toHaveLength(2);
-    expect(upgraded[0].key).toBe("correctness");
-    // Legacy rows had no label; one is derived so the UI has something to show.
-    expect(upgraded[1].label).toBe("Instruction Following");
-    expect(upgraded[0].weight).toBe(1);
-  });
-
-  it("falls back to the general preset for unusable input", () => {
-    expect(parseCriteria(null)).toEqual(RUBRIC_PRESETS.general.criteria);
-    expect(parseCriteria("nonsense")).toEqual(RUBRIC_PRESETS.general.criteria);
-  });
-});
-
-describe("weightedScore", () => {
-  it("maps a straight 5 to 1 and a straight 1 to 0", () => {
-    const criteria = [criterion("a"), criterion("b")];
-    expect(weightedScore(criteria, { a: 5, b: 5 })).toBe(1);
-    expect(weightedScore(criteria, { a: 1, b: 1 })).toBe(0);
-  });
-
-  it("puts a mid score at the midpoint", () => {
-    expect(weightedScore([criterion("a")], { a: 3 })).toBeCloseTo(0.5, 5);
-  });
-
-  it("weights heavier criteria more", () => {
-    const criteria = [criterion("important", 3), criterion("minor", 1)];
-    // Strong on the heavy criterion, weak on the light one.
-    const strong = weightedScore(criteria, { important: 5, minor: 1 })!;
-    // The reverse.
-    const weak = weightedScore(criteria, { important: 1, minor: 5 })!;
-
-    expect(strong).toBeGreaterThan(weak);
-    expect(strong).toBeCloseTo(0.75, 5);
-    expect(weak).toBeCloseTo(0.25, 5);
-  });
-
-  it("ignores criteria with no score rather than treating them as zero", () => {
-    const criteria = [criterion("a"), criterion("b")];
-    // Only 'a' was scored; the result should reflect 'a' alone, not a
-    // penalty for the missing one.
-    expect(weightedScore(criteria, { a: 5 })).toBe(1);
-  });
-
-  it("returns null when nothing was scored", () => {
-    expect(weightedScore([criterion("a")], {})).toBeNull();
-  });
-});
-
-describe("presets", () => {
-  it("every preset is itself a valid rubric", () => {
-    for (const [name, preset] of Object.entries(RUBRIC_PRESETS)) {
-      const result = rubricCriteriaSchema.safeParse(preset.criteria);
-      expect(result.success, `${name} preset should be valid`).toBe(true);
-    }
-  });
-
-  it("weights safety highest in the safety preset", () => {
-    const safety = RUBRIC_PRESETS.safety.criteria;
-    const top = [...safety].sort((a, b) => b.weight - a.weight)[0];
-    expect(top.key).toBe("safety");
+  it("doesn't call two different answers copies", () => {
+    expect(similarity(long, "A confident summary invented a rule that the source never states, so I would mark it as a hallucination and explain which sentence has no support.")).toBeLessThan(0.2);
+    expect(similarity(long, long)).toBe(1);
   });
 });

@@ -7,6 +7,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
 import { effectiveIdentityStatus } from "@/lib/simulation";
 import { getTrainerGate } from "@/server/services/trainer-gate";
+import { RUBRIC_MAX } from "@/lib/assessments/rubric";
 import { PageHeader } from "@/components/shared/page-header";
 import { KpiCard } from "@/components/shared/kpi-card";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -134,12 +135,13 @@ export default async function TrainerDetailPage({ params }: { params: Promise<{ 
         <CardContent className="pb-6">
           {user.assessmentAttempts.length === 0 ? <EmptyState title="No attempts" /> : (
             <Table>
-              <TableHeader><TableRow><TableHead>Assessment</TableHead><TableHead>Score</TableHead><TableHead>Status</TableHead><TableHead>Submitted</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Assessment</TableHead><TableHead>Auto score</TableHead><TableHead>Written answers</TableHead><TableHead>Status</TableHead><TableHead>Submitted</TableHead></TableRow></TableHeader>
               <TableBody>
                 {user.assessmentAttempts.map((a) => (
                   <TableRow key={a.id}>
                     <TableCell>{a.assessment.title}</TableCell>
                     <TableCell className="tabular-nums">{a.score != null ? `${Math.round(a.score * 100)}%` : "—"}</TableCell>
+                    <TableCell className="tabular-nums">{a.writtenScore != null ? `${Math.round(a.writtenScore * RUBRIC_MAX)} of ${RUBRIC_MAX}` : "—"}</TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
                         <StatusBadge status={a.status} />

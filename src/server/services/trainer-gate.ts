@@ -101,6 +101,8 @@ export type ApplicantReadiness = {
     status: AssessmentAttemptStatus;
     /** 0–1. Null until submitted. */
     score: number | null;
+    /** 0–1, the reviewer's rubric total for the written answers. Null until graded with the rubric. */
+    writtenScore: number | null;
     assessmentTitle: string;
     assessmentDomain: string;
     /** 0–1, the assessment's own pass bar — score is only meaningful next to this. */
@@ -169,6 +171,7 @@ export async function getApplicantReadiness(
       ? {
           status: latest.status,
           score: latest.score,
+          writtenScore: latest.writtenScore,
           assessmentTitle: latest.assessment.title,
           assessmentDomain: latest.assessment.domain,
           passThreshold: latest.assessment.passThreshold,

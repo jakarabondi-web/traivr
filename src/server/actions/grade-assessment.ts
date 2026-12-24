@@ -6,6 +6,7 @@ import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
 import { assertCan } from "@/lib/permissions/can";
+import { RUBRIC, RUBRIC_MAX, isRubricRatings, rubricTotal, type RubricRatings } from "@/lib/assessments/rubric";
 
 export type ActionState = { status: "idle" | "success" | "error"; message?: string };
 
@@ -33,7 +34,7 @@ export async function gradeAttempt(_prev: ActionState, formData: FormData): Prom
 
   const attempt = await prisma.assessmentAttempt.findUnique({
     where: { id: parsed.data.attemptId },
-    include: { user: true, assessment: true },
+    include: { user: true, assessment: true, responses: { include: { question: { select: { type: true } } } } },
   });
   if (!attempt) return { status: "error", message: "Attempt not found." };
   if (attempt.status !== "UNDER_REVIEW") {
@@ -42,11 +43,23 @@ export async function gradeAttempt(_prev: ActionState, formData: FormData): Prom
 
   const passed = parsed.data.pass === "true";
 
+  // The reviewer's ratings, one set per written answer. Required for all of
+  // them: a result with half a rubric can't be compared with anyone else's.
+  const written = attempt.responses.filter((r) => r.question.type === "WRITTEN_RESPONSE");
+  const rated: { id: string; rubric: RubricRatings }[] = [];
+  for (const r of written) {
+    const rubric = Object.fromEntries(RUBRIC.map((c) => [c.key, Number(formData.get(`r_${r.id}_${c.key}`) ?? NaN)]));
+    if (!isRubricRatings(rubric)) return { status: "error", message: "Rate every point on every answer before you pass or fail it." };
+    rated.push({ id: r.id, rubric });
+  }
+  const writtenScore = rated.length > 0 ? rated.reduce((sum, r) => sum + rubricTotal(r.rubric), 0) / (rated.length * RUBRIC_MAX) : null;
+
   await prisma.$transaction([
     prisma.assessmentAttempt.update({
       where: { id: attempt.id },
-      data: { status: passed ? "PASSED" : "FAILED" },
+      data: { status: passed ? "PASSED" : "FAILED", writtenScore, gradedAt: new Date() },
     }),
+    ...rated.map((r) => prisma.assessmentResponse.update({ where: { id: r.id }, data: { rubric: r.rubric } })),
     prisma.notification.create({
       data: {
         userId: attempt.userId,
@@ -64,11 +77,13 @@ export async function gradeAttempt(_prev: ActionState, formData: FormData): Prom
         action: passed ? "assessment.graded_pass" : "assessment.graded_fail",
         entityType: "AssessmentAttempt",
         entityId: attempt.id,
-        metadata: { assessment: attempt.assessment.title },
+        metadata: { assessment: attempt.assessment.title, writtenScore },
       },
     }),
   ]);
 
   revalidatePath("/admin/assessments");
+  revalidatePath("/admin/applications");
+  revalidatePath("/admin/trainers");
   return { status: "success", message: passed ? "Marked as passed." : "Marked as failed." };
 }

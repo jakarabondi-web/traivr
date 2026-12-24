@@ -785,6 +785,9 @@ model AssessmentAttempt {
   /// mid-attempt, and so the whole bank is never exposed to one attempt —
   /// a fixed set of questions gets shared/memorized quickly at any scale.
   selectedQuestionIds String[] @default([])
+  /// 0-1: the reviewer's rubric total across the written answers. Null when ungraded or graded before rubrics.
+  writtenScore Float?
+  gradedAt     DateTime?
 
   assessment Assessment           @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
   user       User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -801,6 +804,8 @@ model AssessmentResponse {
   answer     Json
   isCorrect  Boolean?
   pointsAwarded Float?
+  /// A reviewer's ratings for a written answer, 0-2 per criterion. See src/lib/assessments/rubric.ts.
+  rubric     Json?
 
   attempt  AssessmentAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
   question AssessmentQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
