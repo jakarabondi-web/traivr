@@ -76,7 +76,7 @@ export default async function AttemptPage({
             {writtenCount > 0 ? (
               <li>
                 {writtenCount} written-response question{writtenCount === 1 ? "" : "s"}
-                {" — read and scored by a person, not auto-graded. Answer in complete sentences and "}
+                {" — read and scored by a person, not auto-graded. Answer in English, in complete sentences, and "}
                 explain your reasoning; a one-word or one-line answer won&apos;t give a reviewer enough
                 to judge.
               </li>

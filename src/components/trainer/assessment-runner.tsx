@@ -7,6 +7,7 @@ import { Clock, Send } from "lucide-react";
 import { finishAssessment, type ActionState } from "@/server/actions/assessments";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { ENGLISH_ONLY_MESSAGE, writtenInEnglish } from "@/lib/utils/written-in-english";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 
@@ -32,6 +33,7 @@ export function AssessmentRunner({
   const [state, formAction, pending] = useActionState(finishAssessment, initialState);
   const [answered, setAnswered] = useState<Record<string, boolean>>({});
   const [remaining, setRemaining] = useState<number | null>(null);
+  const [notEnglish, setNotEnglish] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!expiresAt) return;
@@ -60,7 +62,19 @@ export function AssessmentRunner({
   }
 
   return (
-    <form action={formAction} className="space-y-5">
+    <form
+      action={formAction}
+      className="space-y-5"
+      onSubmit={(e) => {
+        // Checked here as well as on the server: a rejected submit clears the
+        // form, and nobody should lose a whole exam over the language rule.
+        const first = Object.entries(notEnglish).find(([, bad]) => bad)?.[0];
+        if (first) {
+          e.preventDefault();
+          document.getElementById(`q_${first}`)?.focus();
+        }
+      }}
+    >
       <input type="hidden" name="attemptId" value={attemptId} />
 
       <div className="sticky top-2 z-10 flex items-center gap-4 rounded-xl border border-border bg-card p-4 shadow-sm">
@@ -114,11 +128,21 @@ export function AssessmentRunner({
                 id={`q_${q.id}`}
                 name={`q_${q.id}`}
                 rows={5}
-                onChange={(e) => setAnswered((a) => ({ ...a, [q.id]: e.target.value.trim().length > 0 }))}
-                placeholder="Write your answer…"
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setAnswered((a) => ({ ...a, [q.id]: value.trim().length > 0 }));
+                  setNotEnglish((n) => ({ ...n, [q.id]: !writtenInEnglish(value) }));
+                }}
+                aria-invalid={notEnglish[q.id] || undefined}
+                aria-describedby={`q_${q.id}_help`}
+                lang="en"
+                placeholder="Write your answer in English…"
               />
-              <p className="mt-1.5 text-xs text-muted-foreground">
-                Write a few complete sentences and explain your reasoning — a reviewer reads this, not
+              {notEnglish[q.id] ? (
+                <p role="alert" className="mt-1.5 text-xs font-medium text-destructive">{ENGLISH_ONLY_MESSAGE}</p>
+              ) : null}
+              <p id={`q_${q.id}_help`} className="mt-1.5 text-xs text-muted-foreground">
+                Answer in English. Write a few complete sentences and explain your reasoning — a reviewer reads this, not
                 an auto-grader, and a one-word or one-line answer won&apos;t give them enough to judge.
               </p>
             </div>

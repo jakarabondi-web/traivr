@@ -1,3 +1,4 @@
+import { ENGLISH_ONLY_MESSAGE, writtenInEnglish } from "@/lib/utils/written-in-english";
 import { prisma } from "@/lib/db/prisma";
 import { shuffle } from "@/lib/utils/shuffle";
 
@@ -154,6 +155,14 @@ export async function submitAttempt(params: {
     attempt.selectedQuestionIds.length > 0
       ? attempt.assessment.questions.filter((q) => attempt.selectedQuestionIds.includes(q.id))
       : attempt.assessment.questions;
+  // Refused before anything is saved, so the attempt stays open and they can
+  // rewrite it. The form checks this first; this is the backstop.
+  for (const q of questions) {
+    if (q.type !== "MULTIPLE_CHOICE" && q.type !== "RANKING" && !writtenInEnglish(params.answers[q.id] ?? "")) {
+      throw new AssessmentError(ENGLISH_ONLY_MESSAGE);
+    }
+  }
+
   let earned = 0;
   let autoGradablePoints = 0;
   let needsManualReview = false;
