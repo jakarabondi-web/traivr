@@ -15,7 +15,7 @@ import { isReadinessComplete } from "@/server/services/readiness";
  * the rule at the call site.
  */
 export async function getTrainerGate(userId: string): Promise<TrainerGateState> {
-  const [application, identity, passedAttempt] = await Promise.all([
+  const [application, identity, passedAttempt, gradingAttempt] = await Promise.all([
     prisma.application.findUnique({
       where: { userId },
       select: { status: true, reviewerMessage: true },
@@ -25,6 +25,10 @@ export async function getTrainerGate(userId: string): Promise<TrainerGateState> 
     // exam satisfies "assessment passed" for the gate.
     prisma.assessmentAttempt.findFirst({
       where: { userId, status: "PASSED", assessment: { stage: "QUALIFICATION" } },
+      select: { id: true },
+    }),
+    prisma.assessmentAttempt.findFirst({
+      where: { userId, status: "UNDER_REVIEW", assessment: { stage: "QUALIFICATION" } },
       select: { id: true },
     }),
   ]);
@@ -39,6 +43,7 @@ export async function getTrainerGate(userId: string): Promise<TrainerGateState> 
     identityStatus:
       identity && !isDisallowedSimulatedIdentity(identity.providerRef) ? identity.status : null,
     hasPassedAssessment: Boolean(passedAttempt),
+    assessmentAwaitingGrading: Boolean(gradingAttempt),
     readinessComplete,
     identityAvailable: !getIdentityProvider().isMocked() || simulationsAllowed() || isPrivateStorageAvailable(),
   });
@@ -214,7 +219,7 @@ export async function assertReadyForApplicationApproval(userId: string) {
 export async function getTrainerStages(userIds: string[]): Promise<Map<string, TrainerGateState["stage"]>> {
   const out = new Map<string, TrainerGateState["stage"]>();
   if (userIds.length === 0) return out;
-  const [applications, identities, passed] = await Promise.all([
+  const [applications, identities, passed, grading] = await Promise.all([
     prisma.application.findMany({ where: { userId: { in: userIds } }, select: { userId: true, status: true, reviewerMessage: true } }),
     prisma.identityVerification.findMany({ where: { userId: { in: userIds } }, select: { userId: true, status: true, providerRef: true } }),
     prisma.assessmentAttempt.findMany({
@@ -222,7 +227,13 @@ export async function getTrainerStages(userIds: string[]): Promise<Map<string, T
       select: { userId: true },
       distinct: ["userId"],
     }),
+    prisma.assessmentAttempt.findMany({
+      where: { userId: { in: userIds }, status: "UNDER_REVIEW", assessment: { stage: "QUALIFICATION" } },
+      select: { userId: true },
+      distinct: ["userId"],
+    }),
   ]);
+  const gradingSet = new Set(grading.map((g) => g.userId));
   const app = new Map(applications.map((a) => [a.userId, a]));
   const idv = new Map(identities.map((i) => [i.userId, i]));
   const passedSet = new Set(passed.map((p) => p.userId));
@@ -238,6 +249,7 @@ export async function getTrainerStages(userIds: string[]): Promise<Map<string, T
         application: application ? { status: application.status, reviewerMessage: application.reviewerMessage } : null,
         identityStatus: identity && !isDisallowedSimulatedIdentity(identity.providerRef) ? identity.status : null,
         hasPassedAssessment: passedSet.has(id),
+        assessmentAwaitingGrading: gradingSet.has(id),
         readinessComplete,
         identityAvailable,
       }).stage,

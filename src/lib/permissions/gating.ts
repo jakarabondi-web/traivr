@@ -50,12 +50,14 @@ export function evaluateTrainerGate(input: {
   application: { status: ApplicationStatus; reviewerMessage: string | null } | null;
   identityStatus: IdentityStatus | null;
   hasPassedAssessment: boolean;
+  /** They handed in a qualification exam whose written answers a reviewer still has to grade. */
+  assessmentAwaitingGrading?: boolean;
   /** Has the trainer finished every calibration task in the readiness program for their domain? */
   readinessComplete: boolean;
   /** False when no verification route is open, so the copy doesn't send people to a closed step. */
   identityAvailable?: boolean;
 }): TrainerGateState {
-  const { application, identityStatus, hasPassedAssessment, readinessComplete, identityAvailable = true } = input;
+  const { application, identityStatus, hasPassedAssessment, readinessComplete, identityAvailable = true, assessmentAwaitingGrading = false } = input;
 
   if (!application || application.status === "DRAFT") {
     return {
@@ -116,6 +118,19 @@ export function evaluateTrainerGate(input: {
         "Our team has asked for additional details before we can complete your review.",
       actionHref: "/trainer/onboarding",
       actionLabel: "Update application",
+    };
+  }
+
+  // Exam handed in, written answers waiting on a reviewer. The next move is
+  // ours: telling them to "complete your assessment" (or emailing a reminder
+  // to) reads as though their exam was lost.
+  if (!hasPassedAssessment && assessmentAwaitingGrading) {
+    return {
+      canAccessAssignments: false,
+      stage: "under_review",
+      title: "Your assessment is being graded",
+      message:
+        "You've finished the exam. A reviewer is grading your written answers, and you'll receive an email as soon as there's a result. There's nothing more you need to do right now.",
     };
   }
 

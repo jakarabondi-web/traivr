@@ -140,7 +140,12 @@ export default async function TrainerDetailPage({ params }: { params: Promise<{ 
                   <TableRow key={a.id}>
                     <TableCell>{a.assessment.title}</TableCell>
                     <TableCell className="tabular-nums">{a.score != null ? `${Math.round(a.score * 100)}%` : "—"}</TableCell>
-                    <TableCell><StatusBadge status={a.status} /></TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status={a.status} />
+                        {a.status === "UNDER_REVIEW" ? <Link href="/admin/assessments" className="text-xs text-primary underline">Grade it</Link> : null}
+                      </div>
+                    </TableCell>
                     <TableCell className="text-xs text-muted-foreground">{a.submittedAt?.toLocaleDateString() ?? "—"}</TableCell>
                   </TableRow>
                 ))}

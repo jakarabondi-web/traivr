@@ -165,4 +165,28 @@ describe("onboarding stepper", () => {
     expect(steps.filter((s) => s.href)).toHaveLength(1);
     expect(steps.find((s) => s.href)?.key).toBe("identity");
   });
+
+  it("treats an exam awaiting grading as waiting on us, not on the applicant", () => {
+    const gate = evaluateTrainerGate({
+      application: submitted,
+      identityStatus: null,
+      hasPassedAssessment: false,
+      assessmentAwaitingGrading: true,
+      readinessComplete: false,
+    });
+    expect(gate.stage).toBe("under_review");
+    expect(gate.actionHref).toBeUndefined();
+    expect(shape(gate)).toEqual(["done", "done", "current", "upcoming", "upcoming", "upcoming"]);
+  });
+
+  it("still asks for the assessment when nothing has been handed in", () => {
+    const gate = evaluateTrainerGate({
+      application: submitted,
+      identityStatus: null,
+      hasPassedAssessment: false,
+      assessmentAwaitingGrading: false,
+      readinessComplete: false,
+    });
+    expect(gate.stage).toBe("assessment_required");
+  });
 });
