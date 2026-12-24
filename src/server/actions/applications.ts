@@ -2,7 +2,6 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import type { ApplicationStatus } from "@prisma/client";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
@@ -13,13 +12,8 @@ import { sendEmail } from "@/lib/email/client";
 import { countWords, MIN_BACKGROUND_WORDS } from "@/lib/utils/word-count";
 import { LANGUAGE_CODES, languageName } from "@/lib/constants/languages";
 import { COUNTRIES } from "@/lib/constants/countries";
-import {
-  applicationApprovedEmail,
-  applicationMoreInfoEmail,
-  applicationRejectedEmail,
-  applicationSubmittedEmail,
-  applicationWaitlistedEmail,
-} from "@/emails/application";
+import { applicationSubmittedEmail } from "@/emails/application";
+import { recordApplicationDecision } from "@/server/services/application-decisions";
 
 export type ActionState = { status: "idle" | "success" | "error"; message?: string };
 
@@ -171,54 +165,7 @@ export async function decideApplication(_prev: ActionState, formData: FormData):
     }
   }
 
-  await prisma.$transaction([
-    prisma.application.update({
-      where: { id: applicationId },
-      data: {
-        status: decision as ApplicationStatus,
-        reviewerMessage: message || null,
-        decidedAt: new Date(),
-        decidedBy: session.user.id,
-      },
-    }),
-    prisma.notification.create({
-      data: {
-        userId: application.userId,
-        type: "application_decided",
-        title:
-          decision === "APPROVED"
-            ? "Your application was approved"
-            : decision === "ADDITIONAL_INFO_REQUIRED"
-              ? "More information needed"
-              : decision === "WAITLISTED"
-                ? "You've been added to our waitlist"
-                : "Application update",
-        body: message || undefined,
-        link: "/trainer/dashboard",
-      },
-    }),
-    prisma.auditLog.create({
-      data: {
-        actorId: session.user.id,
-        action: `application.${decision.toLowerCase()}`,
-        entityType: "Application",
-        entityId: applicationId,
-        metadata: { decision },
-      },
-    }),
-  ]);
-
-  const firstName = application.user.firstName;
-  const mail =
-    decision === "APPROVED"
-      ? applicationApprovedEmail(firstName)
-      : decision === "ADDITIONAL_INFO_REQUIRED"
-        ? applicationMoreInfoEmail(firstName, message)
-        : decision === "WAITLISTED"
-          ? applicationWaitlistedEmail(firstName, message)
-          : applicationRejectedEmail(firstName, message);
-
-  await sendEmail({ to: application.user.email, ...mail });
+  await recordApplicationDecision({ application, decision, message, actorId: session.user.id });
 
   revalidatePath("/admin/applications");
   return { status: "success", message: `Application ${decision.toLowerCase().replace(/_/g, " ")}.` };

@@ -31,6 +31,7 @@ function buildNavSections(counts: {
   payoutQueue: number;
   pendingProjectApplications: number;
   identityQueue: number;
+  gradingQueue: number;
 }): NavSection[] {
   return [
     {
@@ -71,7 +72,7 @@ function buildNavSections(counts: {
       label: "Quality",
       items: [
         { href: "/admin/quality", label: "Quality dashboard", icon: BarChart3 },
-        { href: "/admin/assessments", label: "Assessments", icon: GraduationCap },
+        { href: "/admin/assessments", label: "Assessments", icon: GraduationCap, badge: counts.gradingQueue || undefined, badgeVariant: "attention" },
       ],
     },
     {
@@ -111,6 +112,7 @@ export function AdminShell({
   payoutQueue = 0,
   pendingProjectApplications = 0,
   identityQueue = 0,
+  gradingQueue = 0,
   children,
 }: {
   userName: string;
@@ -120,11 +122,12 @@ export function AdminShell({
   payoutQueue?: number;
   pendingProjectApplications?: number;
   identityQueue?: number;
+  gradingQueue?: number;
   children: React.ReactNode;
 }) {
   return (
     <DashboardShell
-      navSections={buildNavSections({ pendingApplications, payoutQueue, pendingProjectApplications, identityQueue })}
+      navSections={buildNavSections({ pendingApplications, payoutQueue, pendingProjectApplications, identityQueue, gradingQueue })}
       surfaceLabel="Admin console"
       userName={userName}
       userEmail={userEmail}

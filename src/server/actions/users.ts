@@ -1,5 +1,6 @@
 "use server";
 
+import { TEST_ACCOUNT_WHERE } from "@/lib/utils/test-account";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -167,4 +168,30 @@ export async function setUserStatus(_prev: ActionState, formData: FormData): Pro
 
   revalidatePath("/admin/users");
   return { status: "success", message: `User ${parsed.data.status.toLowerCase()}.` };
+}
+
+/**
+ * Suspends every active test account (see isTestAccount) in one go. Nothing
+ * is deleted: each can be set back to Active from this page.
+ */
+export async function suspendTestAccounts(): Promise<ActionState> {
+  let actor;
+  try {
+    actor = await requireSuperAdmin();
+  } catch (err) {
+    return { status: "error", message: (err as Error).message };
+  }
+  const targets = await prisma.user.findMany({
+    where: { ...TEST_ACCOUNT_WHERE, status: { in: ["ACTIVE", "PENDING"] }, deletedAt: null, id: { not: actor.id } },
+    select: { id: true, email: true },
+  });
+  if (targets.length === 0) return { status: "success", message: "No active test accounts." };
+  await prisma.$transaction([
+    prisma.user.updateMany({ where: { id: { in: targets.map((t) => t.id) } }, data: { status: "SUSPENDED", sessionVersion: { increment: 1 } } }),
+    prisma.auditLog.create({
+      data: { actorId: actor.id, action: "user.test_accounts_suspended", entityType: "User", entityId: actor.id, metadata: { count: targets.length, emails: targets.map((t) => t.email) } },
+    }),
+  ]);
+  revalidatePath("/admin/users");
+  return { status: "success", message: `${targets.length} test account${targets.length === 1 ? "" : "s"} suspended.` };
 }

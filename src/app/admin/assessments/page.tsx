@@ -12,6 +12,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { RUBRIC, RUBRIC_MAX, RUBRIC_PASS_TOTAL, answerFlags } from "@/lib/assessments/rubric";
+import { can } from "@/lib/permissions/can";
+import { isTestAccount } from "@/lib/utils/test-account";
 import { GradeAttemptActions } from "@/components/admin/grade-attempt";
 
 export const metadata: Metadata = { title: "Assessments" };
@@ -61,12 +63,36 @@ export default async function AdminAssessmentsPage() {
     return { ...a, answers, flagLabels: [...new Set(answers.flatMap((x) => x.flags.map((f) => f.label)))] };
   });
 
+  // One row per person. Someone can hand in two exams, and only one pass is
+  // needed to move them on, so the list is people waiting, not exams waiting.
+  const userIds = [...new Set(queue.map((a) => a.userId))];
+  const [qualified, openApplications] = await Promise.all([
+    prisma.assessmentAttempt.findMany({
+      where: { userId: { in: userIds }, status: "PASSED", assessment: { stage: "QUALIFICATION" } },
+      select: { userId: true }, distinct: ["userId"],
+    }),
+    prisma.application.findMany({
+      where: { userId: { in: userIds }, status: { in: ["SUBMITTED", "UNDER_REVIEW", "ADDITIONAL_INFO_REQUIRED"] } },
+      select: { userId: true },
+    }),
+  ]);
+  const qualifiedSet = new Set(qualified.map((q) => q.userId));
+  const openSet = new Set(openApplications.map((o) => o.userId));
+  const canApprove = can(session.user.roles, "trainer.approve");
+  const people = userIds
+    .map((id) => {
+      const exams = queue.filter((a) => a.userId === id);
+      return { id, user: exams[0]!.user, exams, alreadyQualified: qualifiedSet.has(id), isTest: isTestAccount(exams[0]!.user.email), oldest: Math.min(...exams.map((e) => e.submittedAt?.getTime() ?? 0)) };
+    })
+    // People still blocked first, longest wait first; then those already qualified; test accounts last.
+    .sort((a, b) => Number(a.isTest) - Number(b.isTest) || Number(a.alreadyQualified) - Number(b.alreadyQualified) || a.oldest - b.oldest);
+
   return (
     <div className="space-y-6">
       <PageHeader title="Assessments" description="Qualification tests and attempts needing human grading." />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiCard label="Awaiting grading" value={String(needsReview.length)} icon={GraduationCap} />
+        <KpiCard label="People awaiting grading" value={String(people.filter((p) => !p.isTest).length)} icon={GraduationCap} />
         <KpiCard label="Passed" value={String(countFor("PASSED"))} />
         <KpiCard label="Failed" value={String(countFor("FAILED"))} />
         <KpiCard label="In progress" value={String(countFor("IN_PROGRESS"))} />
@@ -79,31 +105,46 @@ export default async function AdminAssessmentsPage() {
             <EmptyState icon={GraduationCap} title="Nothing to grade"
               description="Attempts with written answers appear here after the auto-graded portion passes." />
           ) : (
-            <Table>
-              <TableHeader><TableRow>
-                <TableHead>Candidate</TableHead><TableHead>Assessment</TableHead>
-                <TableHead>Auto score</TableHead><TableHead>Check first</TableHead><TableHead>Submitted</TableHead>
-                <TableHead className="text-right">Grade</TableHead>
-              </TableRow></TableHeader>
-              <TableBody>
-                {queue.map((a) => (
-                  <TableRow key={a.id}>
-                    <TableCell><Link href={`/admin/trainers/${a.userId}`} className="hover:underline">{a.user.firstName} {a.user.lastName}</Link></TableCell>
-                    <TableCell>{a.assessment.title}</TableCell>
-                    <TableCell className="tabular-nums">{a.score != null ? `${Math.round(a.score * 100)}%` : "—"}</TableCell>
-                    <TableCell>
-                      {a.flagLabels.length === 0 ? <span className="text-xs text-muted-foreground">None</span> : (
-                        <div className="flex flex-wrap gap-1">{a.flagLabels.map((f) => <Badge key={f} variant="warning">{f}</Badge>)}</div>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{a.submittedAt?.toLocaleDateString() ?? "—"}</TableCell>
-                    <TableCell className="text-right">
-                      <GradeAttemptActions attemptId={a.id} candidateName={`${a.user.firstName} ${a.user.lastName}`} answers={a.answers} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <ul className="space-y-3">
+              {people.map((p) => (
+                <li key={p.id} className="rounded-lg border border-border p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link href={`/admin/trainers/${p.id}`} className="font-medium hover:underline">{p.user.firstName} {p.user.lastName}</Link>
+                    <span className="text-xs text-muted-foreground">{p.user.email}</span>
+                    {p.isTest ? <Badge variant="outline">Test account</Badge> : null}
+                    {p.alreadyQualified ? <Badge variant="success">Already qualified</Badge> : null}
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {p.alreadyQualified
+                      ? "They've already passed an exam, so nothing here is holding them up. Grade these when you have time."
+                      : p.exams.length > 1
+                        ? `${p.exams.length} exams handed in. Passing one is enough to move them forward.`
+                        : "Waiting on this exam to move forward."}
+                  </p>
+                  <ul className="mt-3 divide-y divide-border border-t border-border">
+                    {p.exams.map((a) => (
+                      <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                        <div className="min-w-0">
+                          <p className="text-sm">{a.assessment.title}</p>
+                          <p className="text-xs text-muted-foreground">
+                            Auto score {a.score != null ? `${Math.round(a.score * 100)}%` : "—"} · handed in {a.submittedAt?.toLocaleDateString("en-US", { month: "short", day: "numeric" }) ?? "—"}
+                          </p>
+                          {a.flagLabels.length > 0 ? (
+                            <div className="mt-1.5 flex flex-wrap gap-1">{a.flagLabels.map((f) => <Badge key={f} variant="warning">{f}</Badge>)}</div>
+                          ) : null}
+                        </div>
+                        <GradeAttemptActions
+                          attemptId={a.id}
+                          candidateName={`${p.user.firstName} ${p.user.lastName}`}
+                          answers={a.answers}
+                          canApprove={canApprove && openSet.has(p.id) && a.assessment.stage === "QUALIFICATION"}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
           )}
         </CardContent>
       </Card>

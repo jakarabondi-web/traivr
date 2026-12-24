@@ -15,6 +15,16 @@ import { cn } from "@/lib/utils/cn";
 
 const initialState: ActionState = { status: "idle" };
 
+/** One-click feedback lines, so applicants hear the same thing from every reviewer. */
+const QUICK_FEEDBACK = [
+  "Strong reasoning.",
+  "Please write future answers in English.",
+  "Give a specific example next time.",
+  "Explain why, not only what.",
+  "Answer the question that was asked.",
+  "This answer was too short to judge.",
+];
+
 /**
  * Opens the answer in Google Translate, set to English. A link rather than
  * an API call on purpose: it needs no key and costs nothing, and the answer
@@ -28,15 +38,18 @@ export type GradeAnswer = { responseId: string; prompt: string; answer: string; 
 type Partial = { [K in RubricKey]?: 0 | 1 | 2 };
 
 export function GradeAttemptActions({
-  attemptId, candidateName, answers,
+  attemptId, candidateName, answers, canApprove = false,
 }: {
   attemptId: string;
   candidateName: string;
   answers: GradeAnswer[];
+  /** Their application is open and this is the exam that counts, so passing can approve them in the same step. */
+  canApprove?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(gradeAttempt, initialState);
   const [open, setOpen] = useState(false);
   const [ratings, setRatings] = useState<Record<string, Partial>>({});
+  const [note, setNote] = useState("");
 
   const complete = answers.every((a) => RUBRIC.every((c) => ratings[a.responseId]?.[c.key] !== undefined));
   const result = complete && answers.length > 0 ? suggestResult(answers.map((a) => ratings[a.responseId] as RubricRatings)) : null;
@@ -124,17 +137,35 @@ export function GradeAttemptActions({
             )}
           </div>
 
-          <Textarea name="note" rows={2} placeholder="Feedback for the candidate (optional)" />
-          {state.status === "error" && state.message ? (
-            <p className="text-sm text-destructive">{state.message}</p>
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_FEEDBACK.map((line) => (
+                <button
+                  key={line} type="button"
+                  onClick={() => setNote((n) => (n.includes(line) ? n : `${n.trim()} ${line}`.trim()))}
+                  className="rounded-full border border-input px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-accent"
+                >
+                  + {line}
+                </button>
+              ))}
+            </div>
+            <Textarea name="note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Feedback for the candidate (optional). They get this by email." />
+          </div>
+          {state.message ? (
+            <p role="status" className={state.status === "error" ? "text-sm text-destructive" : "text-sm text-success"}>{state.message}</p>
           ) : null}
           <DialogFooter>
             <Button type="submit" name="pass" value="false" variant={result?.suggestion === "fail" ? "violet" : "outline"} disabled={pending || !complete}>
               Fail
             </Button>
-            <Button type="submit" name="pass" value="true" variant={result?.suggestion === "fail" ? "outline" : "violet"} disabled={pending || !complete}>
+            <Button type="submit" name="pass" value="true" variant={result?.suggestion === "fail" || canApprove ? "outline" : "violet"} disabled={pending || !complete}>
               {pending ? "Saving…" : "Pass"}
             </Button>
+            {canApprove ? (
+              <Button type="submit" name="pass" value="approve" variant={result?.suggestion === "fail" ? "outline" : "violet"} disabled={pending || !complete} title="Passes this exam and approves their application. They get the approval email.">
+                Pass and approve
+              </Button>
+            ) : null}
           </DialogFooter>
         </form>
       </DialogContent>

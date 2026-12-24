@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
 import { StaffTwoFactorGate } from "@/components/admin/staff-two-factor-gate";
+import { TEST_ACCOUNT_WHERE } from "@/lib/utils/test-account";
 import { AdminShell } from "@/components/admin/admin-shell";
 
 function humanizeRole(role?: string) {
@@ -16,11 +17,14 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     if (!me?.twoFactorEnabled) return <StaffTwoFactorGate />;
   }
 
-  const [pendingApplications, payoutQueue, pendingProjectApplications, identityQueue] = await Promise.all([
-    prisma.application.count({ where: { status: { in: ["SUBMITTED", "UNDER_REVIEW"] } } }),
+  const [pendingApplications, payoutQueue, pendingProjectApplications, identityQueue, gradingQueue] = await Promise.all([
+    // Real applicants only, so the badge matches the Applications page.
+    prisma.application.count({ where: { status: { in: ["SUBMITTED", "UNDER_REVIEW", "ADDITIONAL_INFO_REQUIRED"] }, user: { deletedAt: null, NOT: TEST_ACCOUNT_WHERE } } }),
     prisma.payoutRequest.count({ where: { status: { in: ["REQUESTED", "APPROVED"] } } }),
     prisma.projectApplication.count({ where: { status: "APPLIED" } }),
     prisma.identityVerification.count({ where: { provider: "manual", status: "PENDING" } }),
+    // People with an exam waiting to be graded, not exams: one person can hand in two.
+    prisma.assessmentAttempt.findMany({ where: { status: "UNDER_REVIEW", user: { deletedAt: null, NOT: TEST_ACCOUNT_WHERE } }, select: { userId: true }, distinct: ["userId"] }).then((r) => r.length),
   ]);
 
   return (
@@ -32,6 +36,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       payoutQueue={payoutQueue}
       pendingProjectApplications={pendingProjectApplications}
       identityQueue={identityQueue}
+      gradingQueue={gradingQueue}
     >
       {children}
     </AdminShell>

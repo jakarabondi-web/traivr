@@ -10,6 +10,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "@/components/ui/badge-status";
 import { EmptyState } from "@/components/shared/empty-state";
+import { SuspendTestAccounts } from "@/components/admin/suspend-test-accounts";
+import { TEST_ACCOUNT_WHERE } from "@/lib/utils/test-account";
 import { UserRoleManager } from "@/components/admin/user-role-manager";
 
 export const metadata: Metadata = { title: "Users & roles" };
@@ -26,6 +28,13 @@ export default async function AdminUsersPage() {
     take: 100,
   });
 
+  const testAccounts = await prisma.user.findMany({
+    where: { ...TEST_ACCOUNT_WHERE, deletedAt: null },
+    select: { id: true, email: true, firstName: true, lastName: true, status: true, roles: { select: { role: { select: { key: true } } } } },
+    orderBy: { email: "asc" },
+  });
+  const activeTests = testAccounts.filter((t) => (t.status === "ACTIVE" || t.status === "PENDING") && t.id !== session.user.id);
+
   return (
     <div className="space-y-8">
       <PageHeader
@@ -40,6 +49,31 @@ export default async function AdminUsersPage() {
             You have read-only access. Only a Super Admin can change roles or account status.
           </p>
         </div>
+      ) : null}
+
+      {testAccounts.length > 0 ? (
+        <Card>
+          <CardHeader><CardTitle className="text-base">Test accounts ({testAccounts.length})</CardTitle></CardHeader>
+          <CardContent className="space-y-3 pb-6 text-sm">
+            <p className="text-muted-foreground">
+              Accounts with a .demo or @example address. They were made for testing and shouldn&apos;t be able to sign in on the
+              live site, least of all the ones with staff roles. Suspending signs them out and blocks sign-in. Nothing is deleted,
+              and you can set any of them back to Active below.
+            </p>
+            <ul className="divide-y divide-border rounded-lg border border-border">
+              {testAccounts.map((t) => (
+                <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                  <span className="min-w-0 truncate">{t.firstName} {t.lastName} <span className="text-muted-foreground">· {t.email}</span></span>
+                  <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                    {t.roles.map((r) => r.role.key.replace(/_/g, " ").toLowerCase()).join(", ")}
+                    <StatusBadge status={t.status} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {canManage ? <SuspendTestAccounts count={activeTests.length} /> : null}
+          </CardContent>
+        </Card>
       ) : null}
 
       <Card>

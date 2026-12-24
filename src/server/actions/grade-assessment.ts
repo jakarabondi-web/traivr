@@ -6,13 +6,18 @@ import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
 import { assertCan } from "@/lib/permissions/can";
+import { sendEmail } from "@/lib/email/client";
+import { assessmentGradedEmail } from "@/emails/trainer";
+import { recordApplicationDecision } from "@/server/services/application-decisions";
+import { assertReadyForApplicationApproval, GateError } from "@/server/services/trainer-gate";
 import { RUBRIC, RUBRIC_MAX, isRubricRatings, rubricTotal, type RubricRatings } from "@/lib/assessments/rubric";
 
 export type ActionState = { status: "idle" | "success" | "error"; message?: string };
 
 const schema = z.object({
   attemptId: z.string().uuid(),
-  pass: z.enum(["true", "false"]),
+  /** "approve" = pass the exam and approve the application in one step. */
+  pass: z.enum(["true", "false", "approve"]),
   note: z.string().default(""),
 });
 
@@ -41,7 +46,8 @@ export async function gradeAttempt(_prev: ActionState, formData: FormData): Prom
     return { status: "error", message: "This attempt isn't awaiting grading." };
   }
 
-  const passed = parsed.data.pass === "true";
+  const passed = parsed.data.pass !== "false";
+  const alsoApprove = parsed.data.pass === "approve";
 
   // The reviewer's ratings, one set per written answer. Required for all of
   // them: a result with half a rubric can't be compared with anyone else's.
@@ -85,5 +91,35 @@ export async function gradeAttempt(_prev: ActionState, formData: FormData): Prom
   revalidatePath("/admin/assessments");
   revalidatePath("/admin/applications");
   revalidatePath("/admin/trainers");
-  return { status: "success", message: passed ? "Marked as passed." : "Marked as failed." };
+
+  // "Pass and approve": the same checks and the same email as approving from
+  // the Applications page. The exam result stands even if approval can't.
+  if (alsoApprove) {
+    const application = await prisma.application.findUnique({ where: { userId: attempt.userId }, include: { user: true } });
+    if (!application || !["SUBMITTED", "UNDER_REVIEW", "ADDITIONAL_INFO_REQUIRED"].includes(application.status)) {
+      await mailResult();
+      return { status: "success", message: "Marked as passed. There was no open application to approve." };
+    }
+    try {
+      await assertReadyForApplicationApproval(attempt.userId);
+    } catch (err) {
+      if (!(err instanceof GateError)) throw err;
+      await mailResult();
+      return { status: "success", message: "Marked as passed, but not approved: only the exam for their field counts toward approval." };
+    }
+    await recordApplicationDecision({ application, decision: "APPROVED", message: "", actorId: session.user.id });
+    return { status: "success", message: "Passed and approved. They've been emailed." };
+  }
+
+  await mailResult();
+  return { status: "success", message: passed ? "Marked as passed. They've been emailed." : "Marked as failed. They've been emailed." };
+
+  // A lost email mustn't undo a grade that is already saved.
+  async function mailResult() {
+    try {
+      await sendEmail({ to: attempt!.user.email, ...assessmentGradedEmail(attempt!.user.firstName, attempt!.assessment.title, passed, parsed.data!.note) });
+    } catch (err) {
+      console.error("[grade] result email", err instanceof Error ? err.message : err);
+    }
+  }
 }

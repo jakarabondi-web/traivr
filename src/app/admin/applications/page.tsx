@@ -15,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { StatusBadge } from "@/components/ui/badge-status";
 import { Badge } from "@/components/ui/badge";
 import { RUBRIC_MAX } from "@/lib/assessments/rubric";
+import { isTestAccount } from "@/lib/utils/test-account";
 import { ApplicationReviewActions } from "@/components/admin/application-review";
 import { RemindTrainers } from "@/components/admin/remind-trainers";
 import { Button } from "@/components/ui/button";
@@ -99,7 +100,6 @@ function ApplicantFacts({ user, inviter }: { inviter: { firstName: string; lastN
 const DAY = 86_400_000;
 /** Steps the applicant has to act on, so a reminder makes sense. Matches the reminder emails. */
 const REMINDABLE = ["application_not_started", "assessment_required", "readiness_required", "identity_required"];
-const isTestAccount = (email: string) => /\.demo$|@example\.(com|org)$/i.test(email);
 
 const VIEWS = [
   { key: "all", label: "All" },
