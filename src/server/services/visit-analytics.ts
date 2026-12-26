@@ -1,66 +1,141 @@
 import { prisma } from "@/lib/db/prisma";
-import { change, dailySeries, hourly, report, totalsOf, buildSessions, type View } from "@/lib/analytics/visits";
+import { buildSessions, parseUserAgent, type View } from "@/lib/analytics/visits";
+import { addDays, dashboard, daysBetween, isYmd, ymdIn, zonedDayStart, type DashboardReport, type Filters } from "@/lib/analytics/dashboard";
 import { locationAlerts, type LocationAlert } from "@/lib/security/location";
 import { TEST_ACCOUNT_WHERE } from "@/lib/utils/test-account";
 
-const DAY = 86_400_000;
 /** Days and hours on the Analytics page are in the business's time zone, not the server's. */
 export const REPORT_TIME_ZONE = "America/New_York";
-export const RANGES = [1, 7, 28, 90] as const;
-export type RangeDays = (typeof RANGES)[number];
-
+const MAX_DAYS = 400;
+const MAX_ROWS = 300_000;
 const SIGNUP_PAGES = /^\/(apply|register|join)(\/|$)/;
 
-export async function loadVisitReport(days: RangeDays, now = new Date()) {
-  const from = new Date(now.getTime() - days * DAY);
-  const before = new Date(from.getTime() - days * DAY);
-  const realUsers = { deletedAt: null, NOT: TEST_ACCOUNT_WHERE };
+const VIEW_FIELDS = {
+  createdAt: true, visitorId: true, path: true, referrerHost: true, utmSource: true, utmMedium: true, utmCampaign: true,
+  country: true, region: true, city: true, latitude: true, longitude: true, device: true, browser: true, os: true,
+  language: true, screenWidth: true, signedIn: true, durationMs: true,
+} as const;
 
-  const [rows, firstEver, signups, submitted, approved] = await Promise.all([
-    prisma.pageView.findMany({ where: { createdAt: { gte: before, lte: now } }, orderBy: { createdAt: "desc" }, take: 250_000 }),
+export type Signup = {
+  id: string; name: string; email: string; at: string; source: string | null; invited: boolean;
+  country: string | null; city: string | null; device: string | null; browser: string | null; stage: string;
+};
+export type SignupSource = { label: string; signups: number; applied: number; approved: number };
+
+export type Dashboard = DashboardReport & {
+  from: string; to: string; today: string; days: number; compare: boolean; comparable: boolean; filters: Filters;
+  countingSince: string | null; truncated: boolean;
+  funnel: { label: string; count: number }[];
+  signups: Signup[]; signupTotal: number; signupSources: SignupSource[];
+};
+
+/** Clamps a requested range to real calendar days: no future, no backwards ranges, at most 400 days. */
+export function resolveRange(from: string | null | undefined, to: string | null | undefined, now = new Date()) {
+  const today = ymdIn(now, REPORT_TIME_ZONE);
+  let b = isYmd(to) && to <= today ? to : today;
+  let a = isYmd(from) && from <= b ? from : addDays(b, -27);
+  if (daysBetween(a, b) > MAX_DAYS) a = addDays(b, -(MAX_DAYS - 1));
+  if (a > b) b = a;
+  return { from: a, to: b, today, days: daysBetween(a, b) };
+}
+
+const STAGE: Record<string, string> = { DRAFT: "Application not finished", SUBMITTED: "Applied", UNDER_REVIEW: "Applied", ADDITIONAL_INFO_REQUIRED: "Asked for more info", SUSPENDED: "Suspended", APPROVED: "Approved", REJECTED: "Declined", WAITLISTED: "Waitlisted" };
+
+export async function loadDashboard(input: { from?: string | null; to?: string | null; filters?: Filters; compare?: boolean }, now = new Date()): Promise<Dashboard> {
+  const { from, to, today, days } = resolveRange(input.from, input.to, now);
+  const filters = input.filters ?? {};
+  const start = zonedDayStart(from, REPORT_TIME_ZONE);
+  const end = zonedDayStart(addDays(to, 1), REPORT_TIME_ZONE);
+  const previousTo = addDays(from, -1), previousFrom = addDays(from, -days);
+  const previousStart = zonedDayStart(previousFrom, REPORT_TIME_ZONE);
+  const realUsers = { deletedAt: null, NOT: TEST_ACCOUNT_WHERE };
+  const inRange = { gte: start, lt: end };
+
+  const [firstEver, rows, people, submitted, approved] = await Promise.all([
     prisma.pageView.findFirst({ orderBy: { createdAt: "asc" }, select: { createdAt: true } }),
-    prisma.user.count({ where: { ...realUsers, createdAt: { gte: from }, roles: { some: { role: { key: "TRAINER" } } } } }),
-    prisma.application.count({ where: { submittedAt: { gte: from }, user: realUsers } }),
-    prisma.application.count({ where: { status: "APPROVED", decidedAt: { gte: from }, user: realUsers } }),
+    prisma.pageView.findMany({ where: { createdAt: { gte: input.compare ? previousStart : start, lt: end } }, orderBy: { createdAt: "desc" }, take: MAX_ROWS, select: VIEW_FIELDS }),
+    prisma.user.findMany({
+      where: { ...realUsers, createdAt: inRange, roles: { some: { role: { key: "TRAINER" } } }, ...(filters.country ? { homeCountry: filters.country } : {}) },
+      orderBy: { createdAt: "desc" }, take: 2000,
+      select: {
+        id: true, firstName: true, lastName: true, email: true, createdAt: true, signupSource: true, referredById: true, homeCountry: true, homeCity: true,
+        application: { select: { status: true, submittedAt: true } },
+        loginEvents: { orderBy: { createdAt: "asc" }, take: 1, select: { userAgent: true } },
+      },
+    }),
+    prisma.application.count({ where: { submittedAt: inRange, user: realUsers } }),
+    prisma.application.count({ where: { status: "APPROVED", decidedAt: inRange, user: realUsers } }),
   ]);
   const views = rows as View[];
-  const current = views.filter((v) => v.createdAt >= from);
-  const earlier = views.filter((v) => v.createdAt < from);
-
-  const r = report(current);
-  const prev = totalsOf(buildSessions(earlier));
+  const current = views.filter((v) => v.createdAt >= start);
   // Only compare when the counter was already running for the whole earlier period.
-  const comparable = Boolean(firstEver && firstEver.createdAt <= before);
-  const delta = (a: number, b: number) => (comparable ? change(a, b) : null);
+  const comparable = Boolean(input.compare && firstEver && firstEver.createdAt <= previousStart);
+  const report = dashboard({
+    views: current, previousViews: comparable ? views.filter((v) => v.createdAt < start) : null,
+    from, to, previousFrom, previousTo, filters, timeZone: REPORT_TIME_ZONE,
+  });
 
-  const live = current.filter((v) => now.getTime() - v.createdAt.getTime() <= 30 * 60_000);
-  const livePages = new Map<string, number>();
-  for (const v of live) livePages.set(v.path, (livePages.get(v.path) ?? 0) + 1);
-
+  // The funnel counts everyone, whatever the page is filtered to: accounts can't be matched to anonymous visits.
+  const everyone = buildSessions(current);
   const interested = new Set(current.filter((v) => SIGNUP_PAGES.test(v.path)).map((v) => v.visitorId)).size;
 
+  const sources = new Map<string, SignupSource>();
+  const signups: Signup[] = people.map((u) => {
+    const ua = u.loginEvents[0]?.userAgent ? parseUserAgent(u.loginEvents[0].userAgent) : null;
+    const label = u.signupSource ?? "(link not tagged)";
+    const row = sources.get(label) ?? sources.set(label, { label, signups: 0, applied: 0, approved: 0 }).get(label)!;
+    row.signups++;
+    if (u.application?.submittedAt) row.applied++;
+    if (u.application?.status === "APPROVED") row.approved++;
+    return {
+      id: u.id, name: `${u.firstName} ${u.lastName}`.trim(), email: u.email, at: u.createdAt.toISOString(), source: u.signupSource, invited: Boolean(u.referredById),
+      country: u.homeCountry, city: u.homeCity, device: ua ? `${ua.device} · ${ua.os}` : null, browser: ua?.browser ?? null,
+      stage: u.application ? STAGE[u.application.status] ?? u.application.status : "No application yet",
+    };
+  });
+
   return {
-    days, from, now, firstEver: firstEver?.createdAt ?? null, comparable,
-    ...r,
-    deltas: {
-      visitors: delta(r.totals.visitors, prev.visitors), sessions: delta(r.totals.sessions, prev.sessions), views: delta(r.totals.views, prev.views),
-      bounceRate: delta(r.totals.bounceRate, prev.bounceRate), avgSeconds: delta(r.totals.avgSeconds, prev.avgSeconds), viewsPerSession: delta(r.totals.viewsPerSession, prev.viewsPerSession),
-    },
-    daily: dailySeries(r.sessions, from, now, REPORT_TIME_ZONE),
-    hours: hourly(r.sessions, REPORT_TIME_ZONE),
-    realtime: {
-      activeNow: new Set(live.filter((v) => now.getTime() - v.createdAt.getTime() <= 5 * 60_000).map((v) => v.visitorId)).size,
-      visitors30: new Set(live.map((v) => v.visitorId)).size,
-      views30: live.length,
-      pages: [...livePages.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5),
-    },
+    ...report, from, to, today, days, compare: Boolean(input.compare), comparable, filters,
+    countingSince: firstEver?.createdAt.toISOString() ?? null, truncated: rows.length >= MAX_ROWS,
     funnel: [
-      { label: "Visitors", count: r.totals.visitors },
+      { label: "Visitors", count: new Set(everyone.map((s) => s.visitorId)).size },
       { label: "Looked at a sign-up page", count: interested },
-      { label: "Created a trainer account", count: signups },
+      { label: "Created a trainer account", count: people.length },
       { label: "Submitted an application", count: submitted },
       { label: "Approved", count: approved },
     ],
+    signups: signups.slice(0, 50), signupTotal: signups.length,
+    signupSources: [...sources.values()].sort((a, b) => b.signups - a.signups || a.label.localeCompare(b.label)),
+  };
+}
+
+export type Realtime = {
+  at: string; now: number; last30: number; views30: number;
+  pages: { path: string; visitors: number }[]; countries: { code: string; visitors: number }[];
+  perMinute: number[];
+  active: { id: string; country: string | null; city: string | null; device: string; browser: string; path: string; secondsAgo: number; member: boolean }[];
+};
+
+/** Who is on the site right now: active in the last 5 minutes, with the last 30 for context. */
+export async function loadRealtime(now = new Date()): Promise<Realtime> {
+  const rows = await prisma.pageView.findMany({ where: { createdAt: { gte: new Date(now.getTime() - 30 * 60_000), lte: now } }, orderBy: { createdAt: "desc" }, take: 5000, select: VIEW_FIELDS });
+  const age = (d: Date) => now.getTime() - d.getTime();
+  const latest = new Map<string, (typeof rows)[number]>();
+  for (const v of rows) if (!latest.has(v.visitorId)) latest.set(v.visitorId, v);
+  const active = [...latest.values()].filter((v) => age(v.createdAt) <= 5 * 60_000);
+  const count = (key: (v: (typeof rows)[number]) => string | null) => {
+    const m = new Map<string, number>();
+    for (const v of active) { const k = key(v); if (k) m.set(k, (m.get(k) ?? 0) + 1); }
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  };
+  const perMinute = Array.from({ length: 30 }, () => 0);
+  for (const v of rows) { const i = 29 - Math.floor(age(v.createdAt) / 60_000); if (i >= 0 && i < 30) perMinute[i]!++; }
+  return {
+    at: now.toISOString(), now: active.length, last30: latest.size, views30: rows.length,
+    pages: count((v) => v.path).slice(0, 5).map(([path, visitors]) => ({ path, visitors })),
+    countries: count((v) => v.country).slice(0, 5).map(([code, visitors]) => ({ code, visitors })),
+    perMinute,
+    active: active.slice(0, 20).map((v) => ({ id: v.visitorId.slice(0, 8), country: v.country, city: v.city, device: v.device, browser: v.browser, path: v.path, secondsAgo: Math.round(age(v.createdAt) / 1000), member: v.signedIn })),
   };
 }
 

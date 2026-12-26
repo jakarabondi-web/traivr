@@ -4,8 +4,7 @@ import { TrendingUp, Wallet, Receipt, PiggyBank } from "lucide-react";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
-import { VisitorAnalytics } from "@/components/admin/visitor-analytics";
-import { RANGES, type RangeDays } from "@/server/services/visit-analytics";
+import { VisitorAnalytics, type AnalyticsQuery } from "@/components/admin/visitor-analytics";
 import { PageHeader } from "@/components/shared/page-header";
 import { KpiCard } from "@/components/shared/kpi-card";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -42,11 +41,10 @@ function bucketOf(date: Date, buckets: ReturnType<typeof monthBuckets>) {
   return buckets.find((b) => date >= b.start && date < b.end);
 }
 
-export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
+export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<AnalyticsQuery> }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
-  const requested = Number((await searchParams).range);
-  const range: RangeDays = (RANGES as readonly number[]).includes(requested) ? (requested as RangeDays) : 28;
+  const query = await searchParams;
 
   const buckets = monthBuckets(MONTHS_BACK);
   const earliestStart = buckets[0].start;
@@ -142,7 +140,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         description="Who visits the site, where they come from and what they do, then revenue, payouts and growth."
       />
 
-      <VisitorAnalytics range={range} />
+      <VisitorAnalytics query={query} />
 
       <h2 className="border-t border-border pt-8 text-lg font-semibold tracking-tight">Business</h2>
 

@@ -19,11 +19,16 @@ export type View = {
   utmMedium: string | null;
   utmCampaign: string | null;
   country: string | null;
+  region?: string | null;
   city: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   device: string;
   browser: string;
   os: string;
   language: string | null;
+  screenWidth?: number | null;
+  signedIn?: boolean;
   durationMs: number | null;
 };
 
@@ -101,7 +106,7 @@ export function buildSessions(views: View[]): Session[] {
 
 export type Row = { label: string; visitors: number; sessions: number; views: number; bounceRate: number; avgSeconds: number };
 
-function tally(sessions: Session[], keyOf: (s: Session) => string | null): Row[] {
+export function tally(sessions: Session[], keyOf: (s: Session) => string | null): Row[] {
   const groups = new Map<string, Session[]>();
   for (const s of sessions) {
     const k = keyOf(s);

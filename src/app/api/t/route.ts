@@ -12,6 +12,11 @@ import { recordLocation } from "@/server/services/location-watch";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const done = () => new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+/** One decimal place is about 10 km: enough to put a dot on a world map, not enough to find a street. */
+const coordinate = (v: string | null, max: number) => {
+  const n = v == null || v === "" ? NaN : Number(v);
+  return Number.isFinite(n) && Math.abs(n) <= max ? Math.round(n * 10) / 10 : null;
+};
 const tag = (v: string | null) => v?.toLowerCase().replace(/[^\w.+ -]/g, "").slice(0, 60) || null;
 
 /**
@@ -67,8 +72,11 @@ export async function POST(request: Request) {
       id, visitorId, path,
       referrerHost: cleanHost(typeof body.r === "string" ? body.r : null, host),
       utmSource: tag(query.get("utm_source")), utmMedium: tag(query.get("utm_medium")), utmCampaign: tag(query.get("utm_campaign")),
-      country: edge.countryCode, city: edge.city,
+      country: edge.countryCode, region: edge.region, city: edge.city,
+      latitude: coordinate(h.get("x-vercel-ip-latitude"), 90), longitude: coordinate(h.get("x-vercel-ip-longitude"), 180),
       ...parseUserAgent(ua),
+      screenWidth: typeof body.w === "number" && body.w > 0 && body.w < 10_000 ? Math.round(body.w) : null,
+      signedIn: Boolean(session?.user?.id),
       language: typeof body.l === "string" ? body.l.slice(0, 2).toLowerCase() || null : null,
     },
   }).catch(() => undefined); // a repeated id is a retry, not an error

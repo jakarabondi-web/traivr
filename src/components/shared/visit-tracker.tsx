@@ -31,6 +31,7 @@ export function VisitTracker() {
       r: firstPage ? document.referrer : "",
       q: firstPage ? window.location.search : "",
       l: navigator.language,
+      w: window.innerWidth,
       tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
 

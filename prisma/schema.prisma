@@ -1902,11 +1902,19 @@ model PageView {
   utmMedium    String?
   utmCampaign  String?
   country      String?
+  region       String?
   city         String?
+  /// The city's rough position, to one decimal place (about 10 km). For the map only.
+  latitude     Float?
+  longitude    Float?
   device       String
   browser      String
   os           String
   language     String?
+  /// Width of the browser window in pixels.
+  screenWidth  Int?
+  /// The page was viewed by someone signed in to an account.
+  signedIn     Boolean  @default(false)
   /// Time the page was in view, sent when they leave it. Null if never reported.
   durationMs   Int?
 
