@@ -9,12 +9,14 @@ export const metadata: Metadata = {
   description: "The few cookies Traivr uses, all needed to sign you in and keep your account safe. No advertising or tracking cookies.",
 };
 
-// True only while no analytics or advertising script is installed. Adding one
-// means updating this page and asking visitors for consent first.
+// True only while no analytics or advertising script from another company is
+// installed and our own visit counter (src/app/api/t) stores nothing in the
+// browser. Adding a cookie or a third-party script means updating this page
+// and asking visitors for consent first.
 const SECTIONS: LegalSection[] = [
   {
     id: "short", title: "The short version",
-    body: <p>{brand.name} uses cookies to sign you in, keep your account safe, and remember who invited you. We don&apos;t use advertising or analytics cookies, and we don&apos;t follow you to other sites.</p>,
+    body: <p>{brand.name} uses cookies to sign you in, keep your account safe, and remember who invited you. We don&apos;t use advertising or analytics cookies, and we don&apos;t follow you to other sites. We do count visits to our own pages, without cookies and without saving anything in your browser. Our <Link href="/legal/privacy">privacy policy</Link> explains how.</p>,
   },
   {
     id: "cookies", title: "Cookies we use",

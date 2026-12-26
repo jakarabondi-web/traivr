@@ -105,6 +105,7 @@ export default async function FraudPage() {
                       {s.isVpn ? <Badge variant="warning">VPN</Badge> : null}
                       {s.isProxy ? <Badge variant="warning">Proxy</Badge> : null}
                       {s.isDatacenter ? <Badge variant="warning">Datacenter</Badge> : null}
+                      {s.clockMismatch ? <Badge variant="warning">Clock doesn&apos;t match location</Badge> : null}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">{s.observedAt.toLocaleDateString()}</TableCell>
                   </TableRow>

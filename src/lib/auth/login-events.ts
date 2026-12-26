@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
 import { encryptField } from "@/lib/security/field-encryption";
+import { recordLocation } from "@/server/services/location-watch";
 
 /**
  * Best-effort client IP from standard proxy headers. This deployment sits
@@ -37,4 +38,6 @@ export async function recordSuccessfulLogin(userId: string, hdrs: Headers | unde
     }),
     prisma.loginEvent.create({ data: { userId, ipAddress: encryptedIp, userAgent } }),
   ]);
+  // Where they signed in from, for the location checks staff see. Never throws.
+  if (hdrs) await recordLocation({ userId, headers: hdrs, event: "signin" });
 }

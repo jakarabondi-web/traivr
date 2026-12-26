@@ -72,6 +72,11 @@ model User {
   /// this is the only revocation lever available — checked on every request
   /// in the auth jwt() callback against the value embedded in the token.
   sessionVersion    Int       @default(0)
+  /// Where the account was first seen (at sign-up when known). Coarse, from the IP address; kept so later locations can be compared with it.
+  homeCountry       String?
+  homeRegion        String?
+  homeCity          String?
+  homeSetAt         DateTime?
   /// This person's own invite code, and who invited them.
   referralCode      String?   @unique
   referredById      String?
@@ -648,6 +653,16 @@ model LocationSignal {
   isVpn       Boolean              @default(false)
   isProxy     Boolean              @default(false)
   isDatacenter Boolean             @default(false)
+  /// Time zone of the IP address's location, e.g. "Africa/Nairobi".
+  timezone    String?
+  /// Time zone the device itself reports. Null when seen at sign-in only.
+  deviceTimezone String?
+  /// Network the connection came from ("AS14061"). Hosting networks suggest a VPN or proxy.
+  asn         String?
+  /// "signup" | "signin" | "visit"
+  event       String?
+  /// The device's clock is 2+ hours off the IP location's: a VPN or proxy sign.
+  clockMismatch Boolean            @default(false)
   observedAt  DateTime             @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1869,4 +1884,33 @@ model SalesLead {
   createdAt DateTime  @default(now())
 
   @@map("sales_leads")
+}
+
+/// One page viewed by one visitor. First-party visit statistics: no cookies,
+/// no IP address stored, nothing that names a person. See
+/// src/lib/analytics/visits.ts and the privacy policy's "Visit statistics".
+model PageView {
+  id           String   @id
+  createdAt    DateTime @default(now())
+  /// Hash of a daily-changing secret + IP + browser. Same visitor within a
+  /// day, a different value the next day, and not reversible to an IP.
+  visitorId    String
+  path         String
+  /// Where they came from, host only ("google.com"). Null = typed or bookmarked.
+  referrerHost String?
+  utmSource    String?
+  utmMedium    String?
+  utmCampaign  String?
+  country      String?
+  city         String?
+  device       String
+  browser      String
+  os           String
+  language     String?
+  /// Time the page was in view, sent when they leave it. Null if never reported.
+  durationMs   Int?
+
+  @@index([createdAt])
+  @@index([visitorId, createdAt])
+  @@map("page_views")
 }

@@ -6,6 +6,7 @@ import "./globals.css";
 import { brand } from "@/config/brand";
 import { ThemeProvider } from "@/components/shared/theme-provider";
 import { QueryProvider } from "@/components/shared/query-provider";
+import { VisitTracker } from "@/components/shared/visit-tracker";
 import { AuthSessionProvider } from "@/components/shared/session-provider";
 
 // A warmer, more distinctive geometric sans than the previous Geist —
@@ -91,6 +92,7 @@ export default function RootLayout({
           <AuthSessionProvider>
             <QueryProvider>
               {children}
+              <VisitTracker />
               <Toaster richColors closeButton position="top-right" />
             </QueryProvider>
           </AuthSessionProvider>

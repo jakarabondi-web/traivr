@@ -4,6 +4,8 @@ import { TrendingUp, Wallet, Receipt, PiggyBank } from "lucide-react";
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db/prisma";
+import { VisitorAnalytics } from "@/components/admin/visitor-analytics";
+import { RANGES, type RangeDays } from "@/server/services/visit-analytics";
 import { PageHeader } from "@/components/shared/page-header";
 import { KpiCard } from "@/components/shared/kpi-card";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -40,9 +42,11 @@ function bucketOf(date: Date, buckets: ReturnType<typeof monthBuckets>) {
   return buckets.find((b) => date >= b.start && date < b.end);
 }
 
-export default async function AnalyticsPage() {
+export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
+  const requested = Number((await searchParams).range);
+  const range: RangeDays = (RANGES as readonly number[]).includes(requested) ? (requested as RangeDays) : 28;
 
   const buckets = monthBuckets(MONTHS_BACK);
   const earliestStart = buckets[0].start;
@@ -135,8 +139,12 @@ export default async function AnalyticsPage() {
     <div className="space-y-8">
       <PageHeader
         title="Analytics"
-        description="Revenue, payouts, and growth across the platform. Fills in as more data flows through."
+        description="Who visits the site, where they come from and what they do, then revenue, payouts and growth."
       />
+
+      <VisitorAnalytics range={range} />
+
+      <h2 className="border-t border-border pt-8 text-lg font-semibold tracking-tight">Business</h2>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard label="Revenue (all time)" value={usd(revenueTotalCents)} icon={TrendingUp} />

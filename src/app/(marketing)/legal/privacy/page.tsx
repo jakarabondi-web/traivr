@@ -35,7 +35,8 @@ const SECTIONS: LegalSection[] = [
         <li><strong>Identity check:</strong> photos of your ID, photos from a face scan or a selfie, and your ID&apos;s number, expiry date and issuing country. The next section explains this in full.</li>
         <li><strong>Payments:</strong> what you earn and are paid, and where to pay you, such as an M-Pesa phone number.</li>
         <li><strong>Company accounts:</strong> company name, website, size, industry and contact person, plus projects, invoices and the team members added.</li>
-        <li><strong>Sign-in and security:</strong> IP address, browser type and sign-in times. Where a location check is needed, we also note an approximate location and whether a VPN seems to be in use. We never collect GPS location. We also note how an ID scan went, such as the kind of phone and how long it took, so we can fix problems. Those notes hold no photos or ID details.</li>
+        <li><strong>Sign-in and security:</strong> IP address, browser type and sign-in times. When you sign up, each time you sign in, and from time to time while you are signed in, we note the approximate place your connection comes from (country, region and city), the network it uses and your device&apos;s time zone. We compare these with where you signed up, the country on your profile and the country of your ID, and we look for signs that a VPN or proxy is in use. Staff see the result. It never blocks you by itself. We never collect GPS location. We also note how an ID scan went, such as the kind of phone and how long it took, so we can fix problems. Those notes hold no photos or ID details.</li>
+        <li><strong>Visit statistics:</strong> which of our pages are viewed and for how long, the site a visitor came from, any campaign tag on the link, country and city, and the kind of device, browser and language. We count this ourselves, without cookies. We don&apos;t store the IP address: we turn it into a number that changes every day, so we can count a visitor once today and can&apos;t recognise them tomorrow. If your browser sends a &quot;Do Not Track&quot; or Global Privacy Control signal, we don&apos;t count your visit.</li>
         <li><strong>Messages:</strong> what you send to support or through our contact form.</li>
       </ul>
     ),
@@ -77,6 +78,7 @@ const SECTIONS: LegalSection[] = [
             ["To check your ID and face", "Your explicit consent"],
             ["To prevent fraud, shared accounts and abuse, and keep the service secure", "Our legitimate interest in a safe service"],
             ["To measure and improve the quality of work", "Our legitimate interest in reliable results for clients"],
+            ["To count visits and see which pages and links work", "Our legitimate interest in improving the site"],
             ["To send emails about your account, work and payments", "Our contract with you"],
             ["To keep records for tax, accounting and disputes", "Legal duties, and our legitimate interest in settling disputes"],
           ]}
@@ -111,7 +113,8 @@ const SECTIONS: LegalSection[] = [
           head={["Data", "How long"]}
           rows={[
             ["ID and face photos", "Until a person decides on your check"],
-            ["Sign-in history and approximate location", "90 days"],
+            ["Sign-in history and approximate location", "90 days. The country, region and city you signed up from stay while your account exists"],
+            ["Visit statistics", "14 months"],
             ["Account, profile, assessments and work history", "While your account exists, and after that only as needed for the records below"],
             ["Log of important actions, such as approvals and payments", "7 years"],
             ["Payment, invoice and tax records", "As long as tax and accounting law requires"],

@@ -22,6 +22,8 @@ export const RETENTION_WINDOWS = {
    * swept on the same schedule as ordinary telemetry. See SECURITY.md.
    */
   auditLogDays: 365 * 7,
+  /** Visit statistics (page views). 14 months, so a month can be compared with the same month last year. */
+  pageViewDays: 426,
 } as const;
 
 function cutoff(days: number): Date {
@@ -34,11 +36,12 @@ function cutoff(days: number): Date {
  * so a failure in one doesn't block the others.
  */
 export async function runDataRetentionSweep() {
-  const [locationSignals, loginEvents, auditLogs, rejectedCvs] = await Promise.all([
+  const [locationSignals, loginEvents, auditLogs, rejectedCvs, pageViews] = await Promise.all([
     prisma.locationSignal.deleteMany({ where: { observedAt: { lt: cutoff(RETENTION_WINDOWS.locationSignalDays) } } }),
     prisma.loginEvent.deleteMany({ where: { createdAt: { lt: cutoff(RETENTION_WINDOWS.loginEventDays) } } }),
     prisma.auditLog.deleteMany({ where: { createdAt: { lt: cutoff(RETENTION_WINDOWS.auditLogDays) } } }),
     deleteRejectedCvs(cutoff(RETENTION_WINDOWS.rejectedCvDays)),
+    prisma.pageView.deleteMany({ where: { createdAt: { lt: cutoff(RETENTION_WINDOWS.pageViewDays) } } }),
   ]);
 
   return {
@@ -46,5 +49,6 @@ export async function runDataRetentionSweep() {
     loginEventsDeleted: loginEvents.count,
     auditLogsDeleted: auditLogs.count,
     rejectedCvsDeleted: rejectedCvs,
+    pageViewsDeleted: pageViews.count,
   };
 }

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { headers } from "next/headers";
 
 import { LEGAL_VERSION } from "@/config/legal";
+import { recordLocation } from "@/server/services/location-watch";
 import { prisma } from "@/lib/db/prisma";
 import { checkRateLimit, clientIpFrom } from "@/lib/security/rate-limit";
 import type { GlobalRole } from "@/lib/permissions/roles";
@@ -119,6 +120,9 @@ export async function registerUser(_prev: RegisterState, formData: FormData): Pr
       },
     },
   });
+
+  // Where the account was created, so later sign-ins can be compared with it.
+  await recordLocation({ userId: user.id, headers: await headers(), event: "signup" });
 
   const { url, delivered } = await issueEmailVerification(user.id, user.email, user.firstName);
 

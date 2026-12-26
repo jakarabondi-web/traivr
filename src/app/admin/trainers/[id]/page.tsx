@@ -8,6 +8,7 @@ import { prisma } from "@/lib/db/prisma";
 import { effectiveIdentityStatus } from "@/lib/simulation";
 import { getTrainerGate } from "@/server/services/trainer-gate";
 import { RUBRIC_MAX } from "@/lib/assessments/rubric";
+import { countryName, locationAlerts, vpnReasons } from "@/lib/security/location";
 import { PageHeader } from "@/components/shared/page-header";
 import { KpiCard } from "@/components/shared/kpi-card";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -39,7 +40,7 @@ export default async function TrainerDetailPage({ params }: { params: Promise<{ 
       riskFlags: { orderBy: { createdAt: "desc" } },
       earnings: { orderBy: { createdAt: "desc" }, take: 10 },
       assessmentAttempts: { include: { assessment: true }, orderBy: { startedAt: "desc" } },
-      locationSignals: { orderBy: { observedAt: "desc" }, take: 5 },
+      locationSignals: { where: { source: "IP_GEOLOCATION" }, orderBy: { observedAt: "desc" }, take: 12 },
       roles: { include: { role: true } },
       consentRecords: { orderBy: { acceptedAt: "desc" } },
     },
@@ -47,6 +48,13 @@ export default async function TrainerDetailPage({ params }: { params: Promise<{ 
   if (!user) notFound();
 
   const gate = await getTrainerGate(id);
+
+  const seen = user.locationSignals[0] ?? null;
+  const place = (l: { city: string | null; countryCode: string | null }) => [l.city, l.countryCode ? countryName(l.countryCode) : null].filter(Boolean).join(", ") || "Unknown";
+  // A simulated ID check reports an invented country, so only a real, passed one counts.
+  const documentCountry = user.identityVerification && effectiveIdentityStatus(user.identityVerification) === "VERIFIED" ? user.identityVerification.documentCountry : null;
+  const alerts = locationAlerts({ latest: seen, homeCountry: user.homeCountry, declaredCountry: user.trainerProfile?.country ?? null, documentCountry });
+  const signedUpHere = Boolean(user.homeSetAt && user.homeSetAt.getTime() - user.createdAt.getTime() < 3_600_000);
   const lifetime = user.earnings.reduce((s, e) => s + e.baseCents + e.bonusCents + e.adjustmentCents, 0);
 
   return (
@@ -89,10 +97,60 @@ export default async function TrainerDetailPage({ params }: { params: Promise<{ 
             <div className="flex justify-between"><span className="text-muted-foreground">Application</span>{user.application ? <StatusBadge status={user.application.status} /> : "—"}</div>
             <div className="flex justify-between"><span className="text-muted-foreground">Identity</span>{user.identityVerification ? <StatusBadge status={effectiveIdentityStatus(user.identityVerification)} /> : "—"}</div>
             <div className="flex justify-between"><span className="text-muted-foreground">Email</span>{user.emailVerifiedAt ? <Badge variant="success">Verified</Badge> : <Badge variant="warning">Unverified</Badge>}</div>
-            <div className="flex justify-between"><span className="text-muted-foreground">Last seen</span><span className="text-xs">{user.locationSignals[0]?.countryCode ?? "—"}</span></div>
+            <div className="flex justify-between"><span className="text-muted-foreground">Last seen</span><span className="text-xs">{seen ? `${place(seen)} · ${seen.observedAt.toLocaleDateString()}` : "—"}</span></div>
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader><CardTitle className="text-base">Location</CardTitle></CardHeader>
+        <CardContent className="space-y-4 pb-6 text-sm">
+          {!seen ? (
+            <p className="text-muted-foreground">No location recorded yet. It&apos;s noted the next time they sign in or open a page. City-level from their connection, never GPS.</p>
+          ) : (
+            <>
+              {alerts.length === 0 ? (
+                <p className="flex items-center gap-2 text-success"><Badge variant="success">No alerts</Badge> Their connection matches their sign-up, profile and ID, with no sign of a VPN.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {alerts.map((a) => (
+                    <li key={a.key} className="flex flex-wrap items-center gap-2">
+                      <Badge variant={a.key === "vpn" ? "destructive" : "warning"}>{a.label}</Badge>
+                      <span className="text-muted-foreground">{a.detail}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
+                <div><dt className="text-xs text-muted-foreground">Now</dt><dd>{place(seen)}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">{signedUpHere ? "Signed up from" : "First seen from"}</dt><dd>{user.homeCountry ? [user.homeCity, countryName(user.homeCountry)].filter(Boolean).join(", ") : "—"}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">Country on profile</dt><dd>{user.trainerProfile?.country ?? "—"}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">Country of ID</dt><dd>{documentCountry ? countryName(documentCountry) : "—"}</dd></div>
+              </dl>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead><tr className="border-b border-border text-left text-muted-foreground">
+                    <th className="py-1.5 pr-3 font-medium">When</th><th className="px-2 py-1.5 font-medium">Where</th><th className="px-2 py-1.5 font-medium">At</th>
+                    <th className="px-2 py-1.5 font-medium">Device clock</th><th className="py-1.5 pl-2 font-medium">Signs of a VPN</th>
+                  </tr></thead>
+                  <tbody>
+                    {user.locationSignals.map((l) => (
+                      <tr key={l.id} className="border-b border-border/60 last:border-0">
+                        <td className="whitespace-nowrap py-1.5 pr-3">{l.observedAt.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York" })} ET</td>
+                        <td className="px-2 py-1.5">{place(l)}</td>
+                        <td className="px-2 py-1.5">{l.event === "signup" ? "Sign-up" : l.event === "signin" ? "Sign-in" : "Using the site"}</td>
+                        <td className="px-2 py-1.5">{l.deviceTimezone ?? "—"}</td>
+                        <td className="py-1.5 pl-2">{vpnReasons(l).length ? <span className="text-destructive">{vpnReasons(l).join("; ")}</span> : "None"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-xs text-muted-foreground">Kept for 90 days. An alert is a reason to ask, not proof: people travel, and company VPNs are normal.</p>
+            </>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader><CardTitle className="text-base">Consent & agreements</CardTitle></CardHeader>

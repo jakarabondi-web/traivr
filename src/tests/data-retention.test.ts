@@ -3,6 +3,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 const locationSignalDeleteMany = vi.fn();
 const loginEventDeleteMany = vi.fn();
 const auditLogDeleteMany = vi.fn();
+const pageViewDeleteMany = vi.fn();
 
 vi.mock("@/server/services/trainer-cv", () => ({ deleteRejectedCvs: async () => 0 }));
 
@@ -11,6 +12,7 @@ vi.mock("@/lib/db/prisma", () => ({
     locationSignal: { deleteMany: (...a: unknown[]) => locationSignalDeleteMany(...a) },
     loginEvent: { deleteMany: (...a: unknown[]) => loginEventDeleteMany(...a) },
     auditLog: { deleteMany: (...a: unknown[]) => auditLogDeleteMany(...a) },
+    pageView: { deleteMany: (...a: unknown[]) => pageViewDeleteMany(...a) },
   },
 }));
 
@@ -20,13 +22,15 @@ beforeEach(() => {
   locationSignalDeleteMany.mockReset().mockResolvedValue({ count: 3 });
   loginEventDeleteMany.mockReset().mockResolvedValue({ count: 5 });
   auditLogDeleteMany.mockReset().mockResolvedValue({ count: 0 });
+  pageViewDeleteMany.mockReset().mockResolvedValue({ count: 7 });
 });
 
 describe("runDataRetentionSweep", () => {
   it("deletes location signals, login events, and audit logs past their own windows", async () => {
     const result = await runDataRetentionSweep();
 
-    expect(result).toEqual({ locationSignalsDeleted: 3, loginEventsDeleted: 5, auditLogsDeleted: 0, rejectedCvsDeleted: 0 });
+    expect(result).toEqual({ locationSignalsDeleted: 3, loginEventsDeleted: 5, auditLogsDeleted: 0, rejectedCvsDeleted: 0, pageViewsDeleted: 7 });
+    expect(pageViewDeleteMany).toHaveBeenCalledTimes(1);
     expect(locationSignalDeleteMany).toHaveBeenCalledTimes(1);
     expect(loginEventDeleteMany).toHaveBeenCalledTimes(1);
     expect(auditLogDeleteMany).toHaveBeenCalledTimes(1);
